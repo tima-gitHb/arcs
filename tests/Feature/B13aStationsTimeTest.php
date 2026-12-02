@@ -167,8 +167,9 @@ class B13aStationsTimeTest extends TestCase
 
         $result = app(EntryRequirementChecker::class)->check($passenger);
 
+        $this->assertSame('IT', Airport::countryOf('MXP'));
         $this->assertSame(EntryStatus::Ok, $result->status);
-        $this->assertStringContainsString('Italy', $result->message);
+        $this->assertSame('Citizen: no visa needed', $result->message);
     }
 
     // --- 2. Station on staff -----------------------------------------------------------------

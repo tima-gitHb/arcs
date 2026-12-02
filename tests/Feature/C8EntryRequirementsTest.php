@@ -98,7 +98,7 @@ class C8EntryRequirementsTest extends TestCase
         $result = $this->check($this->passengerOn($this->flightTo('CDG'), 'FR'));
 
         $this->assertSame(EntryStatus::Ok, $result->status);
-        $this->assertStringContainsString('France', $result->message);
+        $this->assertSame('Citizen: no visa needed', $result->message);
     }
 
     public function test_SR49_visa_free_days_and_visa_on_arrival_are_ok_without_a_visa(): void
@@ -245,7 +245,7 @@ class C8EntryRequirementsTest extends TestCase
         $result = $this->check($passenger);
 
         $this->assertSame(EntryStatus::Unknown, $result->status);
-        $this->assertSame('No entry rule for Lebanon → Italy, check manually', $result->message);
+        $this->assertSame('No rule found: the agent decides', $result->message);
 
         $this->confirm($passenger)->assertSessionHasNoErrors()->assertSessionHas('success');
         $this->assertSame(PassengerStatus::CheckedIn, $passenger->fresh()->status);

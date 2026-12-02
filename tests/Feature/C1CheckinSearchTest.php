@@ -89,9 +89,12 @@ class C1CheckinSearchTest extends TestCase
 
         $this->travelTo($flight->checkin_closes_at->copy()->addMinutes(10));
 
+        $closesLocal = $flight->atOrigin($flight->checkin_closes_at)->format('H:i');
+        $minutes = (int) $flight->checkin_closes_at->diffInMinutes($flight->departure_at);
+
         $this->confirmCheckIn($passenger)
             ->assertRedirect(route('checkin.passengers.show', $passenger))
-            ->assertSessionHas('error', 'Check-in closed');
+            ->assertSessionHas('error', "Check-in closed: it closes {$minutes} min before departure ({$closesLocal})");
         $this->assertSame(PassengerStatus::Booked, $passenger->fresh()->status);
     }
 

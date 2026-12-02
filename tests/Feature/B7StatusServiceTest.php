@@ -95,13 +95,17 @@ class B7StatusServiceTest extends TestCase
 
     public function test_SR30_check_in_refused_outside_window(): void
     {
-        $passenger = $this->passenger($this->flightWithStatus(FlightStatus::CheckinOpen));
+        $flight = $this->flightWithStatus(FlightStatus::CheckinOpen);
+        $passenger = $this->passenger($flight);
+        $closesLocal = $flight->atOrigin($flight->checkin_closes_at)->format('H:i');
+        $minutes = (int) $flight->checkin_closes_at->diffInMinutes($flight->departure_at);
+        $closed = "Check-in closed: it closes {$minutes} min before departure ({$closesLocal})";
 
         $this->travelTo(Carbon::parse('2026-11-10 08:59'));
-        $this->assertRefused('Check-in closed', fn () => $this->status->checkIn($passenger, $this->agent));
+        $this->assertRefused($closed, fn () => $this->status->checkIn($passenger, $this->agent));
 
         $this->travelTo(Carbon::parse('2026-11-10 11:16'));
-        $this->assertRefused('Check-in closed', fn () => $this->status->checkIn($passenger, $this->agent));
+        $this->assertRefused($closed, fn () => $this->status->checkIn($passenger, $this->agent));
 
         $this->travelTo(Carbon::parse('2026-11-10 11:15'));
         $this->status->checkIn($passenger, $this->agent);

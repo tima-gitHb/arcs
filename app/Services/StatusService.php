@@ -67,7 +67,9 @@ class StatusService
 
             FlightStatusGate::assertAllows($flight, FlightAction::CheckIn);
             if (! $flight->isCheckinWindowOpen()) {
-                throw new InvalidStatusChange('Check-in closed');
+                $closesLocal = $flight->atOrigin($flight->checkin_closes_at)?->format('H:i') ?? $flight->checkin_closes_at->format('H:i');
+                $minutes = (int) $flight->checkin_closes_at->diffInMinutes($flight->departure_at);
+                throw new InvalidStatusChange("Check-in closed: it closes {$minutes} min before departure ({$closesLocal})");
             }
 
             $this->finishCheckIn($passenger, $coupons, $by);
