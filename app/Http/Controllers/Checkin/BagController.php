@@ -35,10 +35,10 @@ class BagController extends Controller
                 $leg,
             );
         } catch (BagNotAllowed $exception) {
-            return $screen->with('error', $exception->getMessage());
+            return $screen->with('error', $exception->getMessage())->with('checkin_step', 'bags');
         }
 
-        return $screen->with('success', 'Bag '.$bag->tag_no.' added.');
+        return $screen->with('success', 'Bag '.$bag->tag_no.' added.')->with('checkin_step', 'bags');
     }
 
     public function destroy(Request $request, Bag $bag, BagService $bags): RedirectResponse
@@ -52,9 +52,9 @@ class BagController extends Controller
         try {
             $bags->remove($bag, $request->user());
         } catch (BagNotAllowed $exception) {
-            return $screen->with('error', $exception->getMessage());
+            return $screen->with('error', $exception->getMessage())->with('checkin_step', 'bags');
         }
 
-        return $screen->with('success', 'Bag '.$bag->tag_no.' removed.');
+        return $screen->with('success', 'Bag '.$bag->tag_no.' removed.')->with('checkin_step', 'bags');
     }
 }
