@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 
 /**
- * What the Manager does to staff accounts (SR-22, SR-35, SR-36, M20).
+ * What the Manager does to staff accounts (SR-22, SR-35, SR-36, M20 / BUG-038).
  * A refused action throws a DomainException whose message can be shown to the Manager.
  */
 class AccountService
@@ -31,7 +31,7 @@ class AccountService
             'must_change_password' => true,
         ]);
 
-        $user->notify(new WelcomeAccount);
+        $user->notify(new WelcomeAccount($temporaryPassword));
 
         return [$user, $temporaryPassword];
     }
@@ -58,29 +58,25 @@ class AccountService
     }
 
     /**
-     * Send a password reset link, with the same rule as the public form (SR-37):
-     * no link for a locked or deactivated account.
+     * Issue a new temporary password, email it, and force a change on next login (BUG-038).
+     * Locked or deactivated accounts are refused (SR-37). Uses the password-broker throttle
+     * so two resets within 60 seconds are refused.
      */
-    public function sendResetLink(User $user): void
+    public function sendResetLink(User $user): string
     {
         if ($user->locked || ! $user->active) {
             throw new DomainException('Unlock or activate the account first.');
         }
 
-        $status = Password::sendResetLink(['email' => $user->email]);
-
-        // e.g. "Please wait before retrying." when a link was sent less than 60 seconds ago.
-        if ($status !== Password::RESET_LINK_SENT) {
-            throw new DomainException(trans($status));
-        }
+        return $this->issueTemporaryPassword($user);
     }
 
     /**
-     * Send the welcome email again (M18 / M20). Locked or deactivated accounts are refused
-     * first (SR-37). An account that has already logged in uses "Send reset link" instead.
-     * The broker throttle still applies so two resends within 60 seconds are refused.
+     * Send the welcome email again with a fresh temporary password (M18 / M20 / BUG-038).
+     * Locked or deactivated accounts are refused first (SR-37). An account that has already
+     * logged in uses "Send reset link" instead. The broker throttle still applies.
      */
-    public function resendWelcome(User $user): void
+    public function resendWelcome(User $user): string
     {
         if ($user->locked || ! $user->active) {
             throw new DomainException('Unlock or activate the account first.');
@@ -90,13 +86,30 @@ class AccountService
             throw new DomainException('This account has already logged in. Use Send reset link instead.');
         }
 
-        $status = Password::sendResetLink(['email' => $user->email], function (User $user, string $token) {
-            $user->notify(new WelcomeAccount);
+        return $this->issueTemporaryPassword($user);
+    }
+
+    /**
+     * Hash a new temporary password, flag must-change, email it, and return the plain value once.
+     */
+    private function issueTemporaryPassword(User $user): string
+    {
+        $temporaryPassword = $this->temporaryPassword();
+
+        $status = Password::sendResetLink(['email' => $user->email], function (User $user) use ($temporaryPassword) {
+            $user->forceFill([
+                'password' => $temporaryPassword,
+                'must_change_password' => true,
+            ])->save();
+
+            $user->notify(new WelcomeAccount($temporaryPassword));
         });
 
         if ($status !== Password::RESET_LINK_SENT) {
             throw new DomainException(trans($status));
         }
+
+        return $temporaryPassword;
     }
 
     /**

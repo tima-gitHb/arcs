@@ -6,13 +6,16 @@ use App\Enums\Role;
 use App\Models\User;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\HtmlString;
 
 /**
- * Welcome email for a new staff account (SR-36, M20).
- * The Manager gives them a temporary password in person; it is never in this email.
+ * Welcome email for a new staff account (SR-36, M20 / BUG-038).
+ * Includes the temporary password (shown only here — never logged or audited).
  */
 class WelcomeAccount extends Notification
 {
+    public function __construct(public readonly string $temporaryPassword) {}
+
     /**
      * @return array<int, string>
      */
@@ -42,7 +45,15 @@ class WelcomeAccount extends Notification
         }
 
         return $message
-            ->line('Your manager has a temporary password for you. Log in with that temporary password, then you will choose your own.')
+            ->line('Log in with the temporary password below, then you will choose your own.')
+            ->line('Login email: '.$notifiable->email)
+            ->line('Temporary password:')
+            ->line(new HtmlString(
+                '<code style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 15px;">'
+                .e($this->temporaryPassword)
+                .'</code>'
+            ))
+            ->action('Log in', route('login'))
             ->line('If you do not have the temporary password, ask your manager.')
             ->salutation('The ARCS team');
     }

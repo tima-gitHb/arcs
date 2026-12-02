@@ -45,7 +45,7 @@ class B13cEmailPdfTest extends TestCase
     {
         $user = User::factory()->create(['name' => 'Joe Saliba', 'role' => Role::Gate]);
 
-        $html = (string) (new WelcomeAccount)->toMail($user)->render();
+        $html = (string) (new WelcomeAccount('TempPass1'))->toMail($user)->render();
 
         $this->assertArcsLayout($html);
         $this->assertStringContainsString('Hello Joe Saliba,', $html);
