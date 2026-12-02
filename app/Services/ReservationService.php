@@ -11,7 +11,6 @@ use App\Enums\PaymentStatus;
 use App\Exceptions\PaymentDeclined;
 use App\Exceptions\SeatNotAllowed;
 use App\Exceptions\SeatTaken;
-use App\Models\Fee;
 use App\Models\Flight;
 use App\Models\Passenger;
 use App\Models\Payment;
@@ -144,8 +143,8 @@ class ReservationService
         $quote = $this->fares->journeyQuote($reservation);
         $fareItems = $this->fares->passengerFlightBreakdown($reservation);
 
-        $extraBagFee = (int) (Fee::query()->where('code', FeeCode::ExtraBag)->value('amount_cents') ?? 0);
-        $extraKgFee = (int) (Fee::query()->where('code', FeeCode::ExcessKg)->value('amount_cents') ?? 0);
+        $extraBagFee = $this->fares->feeAmountCents(FeeCode::ExtraBag);
+        $extraKgFee = $this->fares->feeAmountCents(FeeCode::ExcessKg);
         $extraBags = 0;
         $extraKg = 0;
         $extraItems = [];

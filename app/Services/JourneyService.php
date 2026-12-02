@@ -28,6 +28,14 @@ use Illuminate\Support\Facades\DB;
  */
 class JourneyService
 {
+    /**
+     * Per-request map: reservation id => [segment id => keep?].
+     * Filled by one grouped coupon query (BUG-037); cleared when segments change.
+     *
+     * @var array<int, array<int, bool>>
+     */
+    private array $segmentKeep = [];
+
     private const MAX_FLIGHTS_PER_DIRECTION = 3;
 
     /**
@@ -131,7 +139,23 @@ class JourneyService
             }
         });
 
+        $this->forgetSegmentKeep($reservation);
         $reservation->unsetRelation('segments');
+        $reservation->load('segments.flight');
+    }
+
+    /**
+     * Drop the cached "keep segment?" map after segments/coupons change mid-request.
+     */
+    public function forgetSegmentKeep(?Reservation $reservation = null): void
+    {
+        if ($reservation === null) {
+            $this->segmentKeep = [];
+
+            return;
+        }
+
+        unset($this->segmentKeep[$reservation->id]);
     }
 
     /**
@@ -183,13 +207,22 @@ class JourneyService
      */
     public function couponsOf(Passenger $passenger, SegmentDirection $direction): Collection
     {
+        if ($passenger->relationLoaded('coupons')
+            && $passenger->coupons->every(fn (Coupon $coupon) => $coupon->relationLoaded('segment')
+                && $coupon->relationLoaded('flight'))) {
+            return $passenger->coupons
+                ->filter(fn (Coupon $coupon) => $coupon->segment->direction === $direction)
+                ->sortBy(fn (Coupon $coupon) => $coupon->segment->sequence)
+                ->values();
+        }
+
         return Coupon::query()
             ->select('coupons.*')
             ->join('reservation_segments', 'reservation_segments.id', '=', 'coupons.reservation_segment_id')
             ->where('coupons.passenger_id', $passenger->id)
             ->where('reservation_segments.direction', $direction)
             ->orderBy('reservation_segments.sequence')
-            ->with('flight')
+            ->with(['flight', 'segment'])
             ->get();
     }
 
@@ -289,20 +322,11 @@ class JourneyService
      */
     public function segmentsOfLeg(Reservation $reservation, int $leg): Collection
     {
+        $this->warmSegmentKeep($reservation);
+
         return $this->segments($reservation)
             ->where('leg', $leg)
-            ->filter(function (ReservationSegment $segment) {
-                // Drop segments whose coupons are all Exchanged (Sprint 4 Feature 3).
-                // Cancelled segments stay so check-in/refund still see them.
-                $query = Coupon::query()->where('reservation_segment_id', $segment->id);
-                if (! (clone $query)->exists()) {
-                    return true;
-                }
-
-                return (clone $query)
-                    ->where('status', '!=', PassengerStatus::Exchanged->value)
-                    ->exists();
-            })
+            ->filter(fn (ReservationSegment $segment) => $this->segmentKeep[$reservation->id][$segment->id] ?? true)
             ->values();
     }
 
@@ -326,6 +350,16 @@ class JourneyService
      */
     public function couponsOfLeg(Passenger $passenger, int $leg): Collection
     {
+        if ($passenger->relationLoaded('coupons')
+            && $passenger->coupons->every(fn (Coupon $coupon) => $coupon->relationLoaded('segment')
+                && $coupon->relationLoaded('flight'))) {
+            return $passenger->coupons
+                ->filter(fn (Coupon $coupon) => (int) $coupon->segment->leg === $leg
+                    && $coupon->status !== PassengerStatus::Exchanged)
+                ->sortBy(fn (Coupon $coupon) => $coupon->segment->sequence)
+                ->values();
+        }
+
         return Coupon::query()
             ->select('coupons.*')
             ->join('reservation_segments', 'reservation_segments.id', '=', 'coupons.reservation_segment_id')
@@ -335,6 +369,41 @@ class JourneyService
             ->orderBy('reservation_segments.sequence')
             ->with(['flight', 'segment'])
             ->get();
+    }
+
+    /**
+     * One grouped coupon query for the reservation: keep segments with no coupons, or with
+     * at least one coupon that is not Exchanged (same rule as the old per-segment exists checks).
+     */
+    private function warmSegmentKeep(Reservation $reservation): void
+    {
+        if (isset($this->segmentKeep[$reservation->id])) {
+            return;
+        }
+
+        $segments = $this->segments($reservation);
+        $ids = $segments->modelKeys();
+        $keep = [];
+        foreach ($ids as $id) {
+            $keep[(int) $id] = true; // no coupons → keep
+        }
+
+        if ($ids !== []) {
+            $rows = Coupon::query()
+                ->whereIn('reservation_segment_id', $ids)
+                ->selectRaw(
+                    'reservation_segment_id, COUNT(*) as total, SUM(CASE WHEN status != ? THEN 1 ELSE 0 END) as not_exchanged',
+                    [PassengerStatus::Exchanged->value],
+                )
+                ->groupBy('reservation_segment_id')
+                ->get();
+
+            foreach ($rows as $row) {
+                $keep[(int) $row->reservation_segment_id] = (int) $row->not_exchanged > 0;
+            }
+        }
+
+        $this->segmentKeep[$reservation->id] = $keep;
     }
 
     /**

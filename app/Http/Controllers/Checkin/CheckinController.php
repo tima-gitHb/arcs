@@ -10,7 +10,6 @@ use App\Exceptions\InvalidStatusChange;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Checkin\UpdatePassengerEmailRequest;
 use App\Models\Passenger;
-use App\Models\SeatAssignment;
 use App\Services\BoardingPassService;
 use App\Services\EntryRequirementChecker;
 use App\Services\JourneyService;
@@ -72,7 +71,18 @@ class CheckinController extends Controller
      */
     public function show(Request $request, Passenger $passenger, SeatService $seats, EntryRequirementChecker $entryCheck, JourneyService $journeys): View
     {
-        $reservation = $passenger->reservation->loadMissing('segments.flight');
+        $reservation = $passenger->reservation;
+        $reservation->loadMissing(['segments.flight', 'flight']);
+        // Coupons first so leg summaries / couponsOfLeg reuse memory (BUG-037).
+        $passenger->loadMissing(['coupons.seatAssignment.seat']);
+        $segmentsById = $reservation->segments->keyBy('id');
+        foreach ($passenger->coupons as $loadedCoupon) {
+            if ($segment = $segmentsById->get($loadedCoupon->reservation_segment_id)) {
+                $loadedCoupon->setRelation('segment', $segment);
+                $loadedCoupon->setRelation('flight', $segment->flight);
+            }
+        }
+        $passenger->setRelation('reservation', $reservation);
         $legNumbers = $journeys->legNumbers($reservation);
         $activeLeg = $request->integer('leg') ?: $journeys->legFor($passenger, $request->user());
         if (! in_array($activeLeg, $legNumbers, true)) {
@@ -86,6 +96,10 @@ class CheckinController extends Controller
             ?? $journeyFlights->first()
             ?? $passenger->reservation->flight;
         $coupon = $passenger->couponOn($flight);
+        $passenger->setRelation('coupon', $coupon);
+        if ($coupon?->relationLoaded('seatAssignment')) {
+            $passenger->setRelation('seatAssignment', $coupon->seatAssignment);
+        }
         $legDestination = $journeys->finalDestinationOfLeg($reservation, $activeLeg);
         $legStatus = $journeys->statusOfLeg($passenger, $activeLeg);
 
@@ -107,15 +121,9 @@ class CheckinController extends Controller
         });
 
         $passenger->load([
-            'reservation.flight',
-            'reservation.segments.flight',
             'travelDocuments' => fn ($query) => $query->orderBy('id'),
             'travelDocuments.verifier',
             'accompanyingAdult',
-            'coupon' => fn ($query) => $query->where('coupons.flight_id', $flight->id),
-            'coupon.checkedInBy.user',
-            'seatAssignment' => fn ($query) => $query->where('seat_assignments.flight_id', $flight->id),
-            'seatAssignment.seat',
             'bags' => fn ($query) => $query
                 ->where('direction', $direction)
                 ->where('destination', $legDestination)
@@ -123,15 +131,26 @@ class CheckinController extends Controller
             'specialServices' => fn ($query) => $query->orderBy('id'),
             'activeBoardingPass' => fn ($query) => $query->where('boarding_passes.coupon_id', $coupon?->id),
         ]);
-        $passenger->setRelation('checkedInBy', $passenger->coupon?->checkedInBy);
+        $coupon?->loadMissing('checkedInBy.user');
+        $passenger->setRelation('checkedInBy', $coupon?->checkedInBy);
 
         // Drive the wizard off this leg's status (C23), not the first coupon of the whole trip.
         if ($legStatus === PassengerStatus::Booked) {
             $passenger->setRelation('coupon', $coupon);
         }
 
-        $boardingPasses = app(BoardingPassService::class)->passesFor($passenger, $direction, $activeLeg)
-            ->load(['coupon.flight']);
+        $couponsById = $passenger->coupons->keyBy('id');
+        $boardingPasses = app(BoardingPassService::class)->passesFor($passenger, $direction, $activeLeg);
+        $boardingPasses->each(function ($pass) use ($couponsById): void {
+            if ($passCoupon = $couponsById->get($pass->coupon_id)) {
+                $pass->setRelation('coupon', $passCoupon);
+            }
+        });
+
+        $journeyFlightIds = array_flip($journeyFlights->modelKeys());
+        $seatsByFlight = $passenger->coupons
+            ->filter(fn ($c) => isset($journeyFlightIds[$c->flight_id]) && $c->relationLoaded('seatAssignment') && $c->seatAssignment)
+            ->mapWithKeys(fn ($c) => [$c->flight_id => $c->seatAssignment]);
 
         return view('checkin.show', [
             'passenger' => $passenger,
@@ -142,12 +161,7 @@ class CheckinController extends Controller
             'hasMultipleLegs' => count($legNumbers) > 1,
             // Every flight of the active leg with the passenger's seat on it (a connection has several).
             'journeyFlights' => $journeyFlights,
-            'seatsByFlight' => SeatAssignment::query()
-                ->where('passenger_id', $passenger->id)
-                ->whereIn('flight_id', $journeyFlights->modelKeys())
-                ->with('seat')
-                ->get()
-                ->keyBy('flight_id'),
+            'seatsByFlight' => $seatsByFlight,
             'boardingPasses' => $boardingPasses,
             // ?edit=<document id> opens the edit form for that document.
             'editing' => $passenger->travelDocuments->firstWhere('id', $request->integer('edit')),

@@ -29,6 +29,9 @@ class EntryRequirementChecker
 
     private const DOCUMENT_NEEDED = ['e-visa', 'eta', 'visa required'];
 
+    /** @var array<string, string|null> */
+    private array $requirementCache = [];
+
     public function __construct(private CountryList $countries, private JourneyService $journeys) {}
 
     /**
@@ -51,7 +54,9 @@ class EntryRequirementChecker
 
         // Valid means not expired on the departure date.
         $departure = $flight->departureDate();
-        $documents = $passenger->travelDocuments()->get()
+        $documents = ($passenger->relationLoaded('travelDocuments')
+            ? $passenger->travelDocuments
+            : $passenger->travelDocuments()->get())
             ->filter(fn ($document) => $document->expiry_date->gte($departure));
 
         $passports = $documents->where('type', DocumentType::Passport);
@@ -73,7 +78,7 @@ class EntryRequirementChecker
     {
         $from = $this->countries->name($passportCountry);
         // The destination country comes from the airports table (B13a).
-        $destination = Airport::find($airport)?->country;
+        $destination = Airport::countryOf($airport);
 
         if ($destination === null) {
             return new EntryResult(EntryStatus::Unknown, "No entry rule for {$from} → airport {$airport}, check manually");
@@ -85,10 +90,14 @@ class EntryRequirementChecker
             return new EntryResult(EntryStatus::Ok, "Citizen of {$to}: no visa needed");
         }
 
-        $requirement = EntryRule::query()
-            ->where('passport_country', $passportCountry)
-            ->where('destination_country', $destination)
-            ->value('requirement');
+        $cacheKey = $passportCountry.'|'.$destination;
+        if (! array_key_exists($cacheKey, $this->requirementCache)) {
+            $this->requirementCache[$cacheKey] = EntryRule::query()
+                ->where('passport_country', $passportCountry)
+                ->where('destination_country', $destination)
+                ->value('requirement');
+        }
+        $requirement = $this->requirementCache[$cacheKey];
 
         if (is_numeric($requirement) || in_array($requirement, self::NO_DOCUMENT_NEEDED, true)) {
             return new EntryResult(EntryStatus::Ok, "No visa needed for {$to}");

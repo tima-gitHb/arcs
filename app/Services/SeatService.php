@@ -170,6 +170,7 @@ class SeatService
                 throw new SeatNotAllowed('The seat can only be changed for a checked-in passenger.');
             }
 
+            $coupon->loadMissing('seatAssignment.seat');
             $current = $coupon->seatAssignment?->seat;
 
             if ($current?->is($seat)) {

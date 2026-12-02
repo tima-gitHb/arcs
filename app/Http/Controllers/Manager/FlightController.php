@@ -114,15 +114,20 @@ class FlightController extends Controller
             ->where('seat_assignments.flight_id', $flight->id)
             ->pluck('coupons.status', 'seats.seat_no');
 
-        $cabinLoad = collect(CabinClass::cases())->mapWithKeys(function (CabinClass $cabin) use ($flight) {
-            $seats = $flight->aircraft->seats->where('cabin_class', $cabin)->count();
-            $sold = DB::table('seat_assignments')
-                ->join('seats', 'seats.id', '=', 'seat_assignments.seat_id')
-                ->where('seat_assignments.flight_id', $flight->id)
-                ->where('seats.cabin_class', $cabin->value)
-                ->count();
+        $soldByCabin = DB::table('seat_assignments')
+            ->join('seats', 'seats.id', '=', 'seat_assignments.seat_id')
+            ->where('seat_assignments.flight_id', $flight->id)
+            ->select('seats.cabin_class', DB::raw('count(*) as total'))
+            ->groupBy('seats.cabin_class')
+            ->pluck('total', 'cabin_class');
 
-            return [$cabin->label() => ['seats' => $seats, 'sold' => $sold]];
+        $cabinLoad = collect(CabinClass::cases())->mapWithKeys(function (CabinClass $cabin) use ($flight, $soldByCabin) {
+            $seats = $flight->aircraft->seats->where('cabin_class', $cabin)->count();
+
+            return [$cabin->label() => [
+                'seats' => $seats,
+                'sold' => (int) ($soldByCabin[$cabin->value] ?? 0),
+            ]];
         });
 
         return view('manager.flights-show', [

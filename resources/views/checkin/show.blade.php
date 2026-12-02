@@ -62,10 +62,12 @@
             ->implode(' · ') ?: ($currentSeat?->seat_no ?? '—');
 
         $allowance = app(\App\Services\AllowanceService::class)->for($passenger, null, $activeLeg);
-        $excess = app(\App\Services\BagService::class)->excess($passenger, null, $activeLeg);
         $bagsService = app(\App\Services\BagService::class);
-        $dueCents = $excess->priceIsSet() ? $bagsService->excessDueCents($passenger, null, $activeLeg) : 0;
+        $excess = $bagsService->excess($passenger, null, $activeLeg);
         $paidCents = $bagsService->excessPaidCents($passenger);
+        $dueCents = ($excess->priceIsSet() && $excess->hasExcess())
+            ? max(0, $excess->quote->totalCents - $paidCents)
+            : 0;
         $servicesCount = $passenger->specialServices->count();
 
         $seatStates = \App\Models\SeatAssignment::query()

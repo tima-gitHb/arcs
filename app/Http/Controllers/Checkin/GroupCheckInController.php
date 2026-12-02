@@ -48,8 +48,12 @@ class GroupCheckInController extends Controller
             'passengers.bags',
             'passengers.activeBoardingPass',
             'passengers.accompanyingAdult',
-            'passengers.coupons',
+            'passengers.coupons.segment',
+            'passengers.coupons.flight',
         ]);
+        $reservation->passengers->each(
+            fn (Passenger $passenger) => $passenger->setRelation('reservation', $reservation),
+        );
 
         $lead = $reservation->passengers->first();
         $flight = $lead !== null
@@ -108,7 +112,10 @@ class GroupCheckInController extends Controller
 
     public function assignSeats(Request $request, Reservation $reservation, SeatService $seats, JourneyService $journeys): RedirectResponse
     {
-        $reservation->load(['flight', 'passengers', 'segments.flight']);
+        $reservation->load(['flight', 'passengers.coupons.segment', 'passengers.coupons.flight', 'segments.flight']);
+        $reservation->passengers->each(
+            fn (Passenger $passenger) => $passenger->setRelation('reservation', $reservation),
+        );
         $screen = redirect()->route('checkin.reservations.group', $reservation);
         $lead = $reservation->passengers->first();
         $flight = $lead !== null
@@ -159,7 +166,19 @@ class GroupCheckInController extends Controller
 
     public function confirmAll(Request $request, Reservation $reservation, BoardingPassService $passes): RedirectResponse
     {
-        $reservation->load(['passengers']);
+        $reservation->load([
+            'flight',
+            'segments.flight',
+            'passengers.coupons.segment',
+            'passengers.coupons.flight',
+            'passengers.accompanyingAdult',
+            'passengers.travelDocuments',
+            'passengers.bags',
+            'passengers.seatAssignment.seat',
+        ]);
+        $reservation->passengers->each(
+            fn (Passenger $passenger) => $passenger->setRelation('reservation', $reservation),
+        );
         $request->validate([
             'entry_reasons' => ['nullable', 'array'],
             'entry_reasons.*' => ['nullable', 'string', 'max:255'],
@@ -206,9 +225,12 @@ class GroupCheckInController extends Controller
             'passengers.seatAssignment.seat',
             'passengers.boardingPasses',
             'passengers.accompanyingAdult',
-            'passengers.reservation',
-            'passengers.coupons',
+            'passengers.coupons.segment',
+            'passengers.coupons.flight',
         ]);
+        $reservation->passengers->each(
+            fn (Passenger $passenger) => $passenger->setRelation('reservation', $reservation),
+        );
 
         $lead = $reservation->passengers->first();
         $direction = $lead !== null

@@ -113,6 +113,10 @@ class Passenger extends Model
             return $this->coupon;
         }
 
+        if ($this->relationLoaded('coupons')) {
+            return $this->coupons->firstWhere('flight_id', $flight->id);
+        }
+
         return $this->coupons()->where('coupons.flight_id', $flight->id)->first();
     }
 

@@ -16,10 +16,10 @@ use App\Models\Flight;
 use App\Models\GateOverride;
 use App\Models\Passenger;
 use App\Models\SeatAssignment;
-use App\Models\Setting;
 use App\Models\User;
 use App\Support\FlightAction;
 use App\Support\FlightStatusGate;
+use App\Support\SettingStore;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -57,7 +57,7 @@ class StatusService
     public function checkIn(Passenger $passenger, User $by, ?SegmentDirection $direction = null, ?int $leg = null): void
     {
         DB::transaction(function () use ($passenger, $by, $direction, $leg) {
-            $this->lock($passenger);
+            $this->lockPassengerForJourney($passenger);
             $leg ??= $this->journeys->legFor($passenger, $by, $direction);
             $coupons = $this->journeys->couponsOfLeg($passenger, $leg);
             $this->ensureBooked($coupons);
@@ -83,7 +83,7 @@ class StatusService
     public function lateCheckIn(Passenger $passenger, User $gateUser, User $manager, string $reason, ?SegmentDirection $direction = null, ?int $leg = null): void
     {
         DB::transaction(function () use ($passenger, $gateUser, $manager, $reason, $direction, $leg) {
-            $this->lock($passenger);
+            $this->lockPassengerForJourney($passenger);
             $leg ??= $this->journeys->legFor($passenger, $gateUser, $direction);
             $coupons = $this->journeys->couponsOfLeg($passenger, $leg);
             $this->ensureBooked($coupons);
@@ -310,11 +310,18 @@ class StatusService
     public function board(Passenger $passenger, User $by, ?Flight $flight = null): void
     {
         DB::transaction(function () use ($passenger, $by, $flight) {
+            $flightId = $flight?->id ?? $passenger->reservation->flight_id;
             $this->lock($passenger);
+            $passenger->loadMissing([
+                'reservation.segments.flight',
+                'accompanyingAdult',
+                'coupons.segment',
+                'coupons.flight',
+            ]);
 
             $coupon = Coupon::query()
                 ->where('passenger_id', $passenger->id)
-                ->where('flight_id', $flight?->id ?? $passenger->reservation->flight_id)
+                ->where('flight_id', $flightId)
                 ->with('flight')
                 ->lockForUpdate()
                 ->first();
@@ -410,6 +417,7 @@ class StatusService
     public function cancelLaterCoupons(Coupon $coupon, User $by): Collection
     {
         return DB::transaction(function () use ($coupon, $by) {
+            $coupon->loadMissing('segment');
             $segment = $coupon->segment;
 
             $later = Coupon::query()
@@ -512,12 +520,16 @@ class StatusService
      */
     private function ensureValidDocument(Passenger $passenger, Flight $flight): void
     {
-        $minMonths = (int) (Setting::find('passport_min_months')?->value ?? 0);
+        $minMonths = (int) (app(SettingStore::class)->get('passport_min_months') ?? 0);
         $validUntil = $flight->departureDate()->addMonthsNoOverflow($minMonths);
 
-        $documents = $passenger->travelDocuments()
-            ->whereIn('type', [DocumentType::Passport, DocumentType::IdCard])
-            ->get();
+        $documents = $passenger->relationLoaded('travelDocuments')
+            ? $passenger->travelDocuments->filter(
+                fn ($doc) => in_array($doc->type, [DocumentType::Passport, DocumentType::IdCard], true),
+            )
+            : $passenger->travelDocuments()
+                ->whereIn('type', [DocumentType::Passport, DocumentType::IdCard])
+                ->get();
 
         if ($documents->isEmpty()) {
             throw new InvalidStatusChange('No travel document');
@@ -563,5 +575,81 @@ class StatusService
 
         $model->setRawAttributes($fresh->getAttributes(), true);
         $model->setRelations([]);
+    }
+
+    /**
+     * Lock the passenger for check-in without discarding an already-loaded journey graph (BUG-037).
+     * Coupon rows are refreshed from the DB so status rules see concurrent changes.
+     */
+    /**
+     * @param  bool  $refreshFlights  Re-read flight rows (needed when status may have changed since load).
+     */
+    private function lockPassengerForJourney(Passenger $passenger, bool $refreshFlights = true): void
+    {
+        $reservation = $passenger->relationLoaded('reservation') ? $passenger->reservation : null;
+        $coupons = $passenger->relationLoaded('coupons') ? $passenger->coupons : null;
+        $documents = $passenger->relationLoaded('travelDocuments') ? $passenger->travelDocuments : null;
+
+        $this->lock($passenger);
+
+        if ($coupons !== null && $coupons->isNotEmpty()) {
+            $rows = Coupon::query()
+                ->where('passenger_id', $passenger->id)
+                ->get()
+                ->keyBy('id');
+            foreach ($coupons as $coupon) {
+                if ($row = $rows->get($coupon->id)) {
+                    $coupon->setRawAttributes($row->getAttributes(), true);
+                }
+            }
+
+            if ($refreshFlights) {
+                $flightIds = $coupons->pluck('flight_id')->all();
+                if ($reservation !== null) {
+                    $flightIds[] = $reservation->flight_id;
+                    if ($reservation->relationLoaded('segments')) {
+                        $flightIds = array_merge($flightIds, $reservation->segments->pluck('flight_id')->all());
+                    }
+                }
+                $flights = Flight::query()->whereIn('id', array_unique($flightIds))->get()->keyBy('id');
+                foreach ($coupons as $coupon) {
+                    if ($flight = $flights->get($coupon->flight_id)) {
+                        $coupon->setRelation('flight', $flight);
+                        if ($coupon->relationLoaded('segment')) {
+                            $coupon->segment->setRelation('flight', $flight);
+                        }
+                    }
+                }
+                if ($reservation !== null && $reservation->relationLoaded('segments')) {
+                    foreach ($reservation->segments as $segment) {
+                        if ($flight = $flights->get($segment->flight_id)) {
+                            $segment->setRelation('flight', $flight);
+                        }
+                    }
+                }
+                if ($reservation !== null && ($flight = $flights->get($reservation->flight_id))) {
+                    $reservation->setRelation('flight', $flight);
+                }
+            }
+
+            if ($reservation !== null) {
+                $passenger->setRelation('reservation', $reservation);
+            }
+
+            $passenger->setRelation('coupons', $coupons);
+            if ($documents !== null) {
+                $passenger->setRelation('travelDocuments', $documents);
+            }
+
+            return;
+        }
+
+        $passenger->load([
+            'reservation.segments.flight',
+            'reservation.flight',
+            'coupons.segment',
+            'coupons.flight',
+            'travelDocuments',
+        ]);
     }
 }

@@ -47,6 +47,12 @@ class BoardingPassService
      */
     public function completeCheckIn(Passenger $passenger, User $by, ?string $entryReason = null, ?SegmentDirection $direction = null, ?int $leg = null): BoardingPass
     {
+        $passenger->loadMissing([
+            'reservation.segments.flight',
+            'reservation.flight',
+            'coupons.segment',
+            'coupons.flight',
+        ]);
         $leg ??= $this->journeys->legFor($passenger, $by, $direction);
         $direction ??= $this->journeys->segmentsOfLeg($passenger->reservation, $leg)->first()?->direction
             ?? $this->journeys->directionFor($passenger, $by);
@@ -60,7 +66,14 @@ class BoardingPassService
         });
 
         // After a successful check-in only (not reprints). Failure must not undo the check-in (SR-79).
-        $this->sendCheckInEmail($passenger->fresh(), $direction, $by, $leg);
+        $passenger->loadMissing([
+            'reservation.segments.flight',
+            'reservation.flight',
+            'coupons.segment',
+            'coupons.flight',
+            'accompanyingAdult',
+        ]);
+        $this->sendCheckInEmail($passenger, $direction, $by, $leg);
 
         return $pass;
     }
@@ -171,9 +184,39 @@ class BoardingPassService
      */
     private function issueLeg(Passenger $passenger, User $by, int $leg): BoardingPass
     {
-        return $this->journeys->couponsOfLeg($passenger, $leg)
-            ->map(fn ($coupon) => $this->issue($passenger, $by, $coupon->flight))
-            ->first();
+        $passenger->newQuery()->lockForUpdate()->findOrFail($passenger->id);
+        $existing = BoardingPass::query()
+            ->where('passenger_id', $passenger->id)
+            ->count();
+
+        $first = null;
+        foreach ($this->journeys->couponsOfLeg($passenger, $leg) as $coupon) {
+            if ($coupon->status !== PassengerStatus::CheckedIn) {
+                throw new BoardingPassNotAllowed('A boarding pass is only issued to a checked-in passenger.');
+            }
+
+            $coupon->boardingPasses()->whereNull('voided_at')->update(['voided_at' => now()]);
+
+            $existing++;
+            $pass = $passenger->boardingPasses()->create([
+                'coupon_id' => $coupon->id,
+                'barcode' => $passenger->reservation->pnr.'-'.$passenger->id.'-'.$existing,
+                'issued_at' => now(),
+            ]);
+
+            AuditEntry::create([
+                'passenger_id' => $passenger->id,
+                'field' => 'boarding_pass_issued',
+                'old_value' => null,
+                'new_value' => $pass->barcode,
+                'user_id' => $by->id,
+                'changed_at' => now(),
+            ]);
+
+            $first ??= $pass;
+        }
+
+        return $first;
     }
 
     /**
@@ -183,7 +226,13 @@ class BoardingPassService
      */
     private function assertExcessPaid(Passenger $passenger, SegmentDirection $direction, ?int $leg = null): void
     {
-        $passenger = $passenger->fresh();
+        $passenger->loadMissing([
+            'reservation.segments.flight',
+            'coupons.segment',
+            'coupons.flight',
+            'bags',
+            'seatAssignment.seat',
+        ]);
         $excess = $this->bags->excess($passenger, $direction, $leg);
 
         if (! $excess->hasExcess()) {
@@ -203,7 +252,13 @@ class BoardingPassService
      */
     private function acknowledgeEntryCheck(Passenger $passenger, User $by, ?string $reason, SegmentDirection $direction, ?int $leg = null): void
     {
-        $result = $this->entryCheck->check($passenger->fresh(), $direction, $leg);
+        $passenger->loadMissing([
+            'reservation.segments.flight',
+            'coupons.segment',
+            'coupons.flight',
+            'travelDocuments',
+        ]);
+        $result = $this->entryCheck->check($passenger, $direction, $leg);
 
         if (! $result->needsAcknowledgement()) {
             return;
@@ -230,9 +285,13 @@ class BoardingPassService
     public function issue(Passenger $passenger, User $by, ?Flight $flight = null): BoardingPass
     {
         return DB::transaction(function () use ($passenger, $by, $flight) {
-            $passenger = Passenger::query()->lockForUpdate()->findOrFail($passenger->id);
+            $passenger = Passenger::query()
+                ->with(['reservation', 'coupons', 'boardingPasses'])
+                ->lockForUpdate()
+                ->findOrFail($passenger->id);
             // One pass per flight (B13b): the coupon of $flight, else the reservation's first flight.
-            $coupon = $passenger->coupons()->where('coupons.flight_id', $flight?->id ?? $passenger->reservation->flight_id)->first();
+            $flightId = $flight?->id ?? $passenger->reservation->flight_id;
+            $coupon = $passenger->coupons->firstWhere('flight_id', $flightId);
 
             if ($coupon?->status !== PassengerStatus::CheckedIn) {
                 throw new BoardingPassNotAllowed('A boarding pass is only issued to a checked-in passenger.');
@@ -241,7 +300,7 @@ class BoardingPassService
             $coupon->boardingPasses()->whereNull('voided_at')->update(['voided_at' => now()]);
 
             // PNR first (SR-21), then passenger and pass number, so every pass is unique.
-            $number = $passenger->boardingPasses()->count() + 1;
+            $number = $passenger->boardingPasses->count() + 1;
             $pass = $passenger->boardingPasses()->create([
                 'coupon_id' => $coupon->id,
                 'barcode' => $passenger->reservation->pnr.'-'.$passenger->id.'-'.$number,
@@ -270,6 +329,7 @@ class BoardingPassService
     public function printData(Passenger $passenger, BoardingPass $pass): array
     {
         // The pass's own flight and seat (one pass per flight since B13b).
+        $pass->loadMissing('coupon.flight');
         $passenger->load([
             'reservation.flight',
             'accompanyingAdult',

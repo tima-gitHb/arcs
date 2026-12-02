@@ -2,10 +2,9 @@
 
 namespace App\Support;
 
-use App\Models\Setting;
-
 /**
  * Rule limits (B14, CR-15). The only place to read these settings; never hard-code the values elsewhere.
+ * Values come from the scoped SettingStore (one DB hit per key per request).
  */
 final class Limits
 {
@@ -71,7 +70,7 @@ final class Limits
 
     private static function int(string $key, int $default): int
     {
-        $value = Setting::find($key)?->value;
+        $value = app(SettingStore::class)->get($key);
 
         return $value === null || $value === '' ? $default : (int) $value;
     }
