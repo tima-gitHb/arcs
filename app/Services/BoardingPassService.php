@@ -13,13 +13,12 @@ use App\Models\BoardingPass;
 use App\Models\Flight;
 use App\Models\Passenger;
 use App\Models\User;
+use App\Support\Barcode;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Picqer\Barcode\Renderers\SvgRenderer;
-use Picqer\Barcode\Types\TypeCode128;
 use Throwable;
 
 /**
@@ -344,6 +343,8 @@ class BoardingPassService
             'flight' => $flight,
             'boardingTime' => $this->boardingTime($flight),
             'barcodeSvg' => $this->barcodeSvg($pass),
+            // PNG for the PDF view: dompdf does not draw Picqer SVG bars (BUG-042).
+            'barcodePng' => $this->barcodePng($pass),
         ];
     }
 
@@ -357,8 +358,14 @@ class BoardingPassService
      */
     public function barcodeSvg(BoardingPass $pass): string
     {
-        $barcode = (new TypeCode128)->getBarcode($pass->barcode);
+        return Barcode::svg($pass->barcode, 320, 60);
+    }
 
-        return (new SvgRenderer)->render($barcode, 320, 60);
+    /**
+     * Code 128 PNG data URI for the boarding-pass PDF (~8 cm wide).
+     */
+    public function barcodePng(BoardingPass $pass): string
+    {
+        return Barcode::pngDataUri($pass->barcode, 302, 60);
     }
 }

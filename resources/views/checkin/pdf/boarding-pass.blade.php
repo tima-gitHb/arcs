@@ -82,8 +82,8 @@
         </tr>
     </table>
 
-    <div class="barcode" data-barcode="{{ $pass->barcode }}">
-        {!! $barcodeSvg !!}
+    <div class="barcode">
+        <img src="{{ $barcodePng }}" alt="" width="302" height="60" style="width: 8cm; height: auto;">
         <div class="num">{{ $pass->barcode }}</div>
     </div>
 </body>

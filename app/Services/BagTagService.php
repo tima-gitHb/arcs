@@ -7,11 +7,10 @@ use App\Models\Bag;
 use App\Models\Flight;
 use App\Models\Passenger;
 use App\Models\User;
+use App\Support\Barcode;
 use App\Support\Pdf;
 use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
-use Picqer\Barcode\Renderers\SvgRenderer;
-use Picqer\Barcode\Types\TypeCode128;
 
 /**
  * PDF bag tags at check-in (C15): final destination, direction itinerary, Code 128, tear-off stub.
@@ -81,6 +80,7 @@ class BagTagService
      *     destination: string,
      *     flights: Collection<int, Flight>,
      *     barcodeSvg: string,
+     *     barcodePng: string,
      *     heavy: bool,
      *     gateDelivery: bool,
      *     weightLabel: string
@@ -98,6 +98,7 @@ class BagTagService
             'destination' => $bag->destination,
             'flights' => $flights,
             'barcodeSvg' => $this->barcodeSvg($bag->tag_no),
+            'barcodePng' => $this->barcodePng($bag->tag_no),
             'heavy' => (float) $bag->weight_kg > self::HEAVY_KG,
             'gateDelivery' => $bag->handling === BagHandling::GateDelivery,
             'weightLabel' => rtrim(rtrim(number_format((float) $bag->weight_kg, 1, '.', ''), '0'), '.'),
@@ -109,8 +110,14 @@ class BagTagService
      */
     public function barcodeSvg(string $tagNo): string
     {
-        $barcode = (new TypeCode128)->getBarcode($tagNo);
+        return Barcode::svg($tagNo, 280, 50);
+    }
 
-        return (new SvgRenderer)->render($barcode, 280, 50);
+    /**
+     * Code 128 PNG data URI for the bag-tag PDF (BUG-042).
+     */
+    public function barcodePng(string $tagNo): string
+    {
+        return Barcode::pngDataUri($tagNo, 280, 50);
     }
 }
