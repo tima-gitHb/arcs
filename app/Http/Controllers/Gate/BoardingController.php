@@ -67,6 +67,7 @@ class BoardingController extends Controller
                 : $exception->getMessage())->with('board_result', 'fail');
         }
 
+        $passenger->loadMissing(['seatAssignment.seat', 'accompanyingAdult']);
         $seat = $passenger->seatAssignment?->seat->seat_no;
         $message = $passenger->first_name.' '.$passenger->last_name.' boarded, '
             .($seat ? "seat {$seat}." : 'infant, no seat.');

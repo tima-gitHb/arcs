@@ -4,7 +4,7 @@
     </x-slot>
 
     <x-page-header title="Group check-in" :subtitle="$flight->flight_no.' · '.$flight->origin.' → '.$flight->destination">
-        <x-status-badge :status="$flight->status" />
+        <x-status-badge :status="$flight->displayedStatus()" />
         <a href="{{ route('checkin.home', ['q' => $reservation->pnr]) }}" class="arcs-btn-secondary">← Back to search</a>
     </x-page-header>
     <p class="mb-6 text-sm text-gray-600">

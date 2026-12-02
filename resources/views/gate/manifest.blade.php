@@ -40,7 +40,7 @@
             {{ $flight->flight_no }} · {{ $flight->origin }} → {{ $flight->destination }}
         </h1>
         <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide" style="background: var(--arcs-accent-soft); color: var(--arcs-accent);" data-flight-status>
-            {{ $flight->status->label() }} · Gate {{ $flight->gate ?? 'TBA' }}
+            {{ $flight->displayedStatus()->label() }} · Gate {{ $flight->gate ?? 'TBA' }}
         </span>
         <p class="text-sm text-gray-500">
             Departs <x-local-time :at="$flight->departure_at" :airport="$flight->origin" format="H:i" />

@@ -1,4 +1,4 @@
-<x-mail::message>
+<x-mail::message arcs-mail-audience="passenger">
 # {{ $flight->flight_no }} to {{ $city }}
 
 @if ($kind === 'gate')

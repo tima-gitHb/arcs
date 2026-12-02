@@ -29,6 +29,9 @@ class EntryRequirementChecker
 
     private const DOCUMENT_NEEDED = ['e-visa', 'eta', 'visa required'];
 
+    /** @var array<string, string|null> */
+    private array $requirementCache = [];
+
     public function __construct(private CountryList $countries, private JourneyService $journeys) {}
 
     /**
@@ -51,8 +54,21 @@ class EntryRequirementChecker
 
         // Valid means not expired on the departure date.
         $departure = $flight->departureDate();
-        $documents = $passenger->travelDocuments()->get()
+        $documents = ($passenger->relationLoaded('travelDocuments')
+            ? $passenger->travelDocuments
+            : $passenger->travelDocuments()->get())
             ->filter(fn ($document) => $document->expiry_date->gte($departure));
+
+        $destinationCountry = Airport::countryOf($destination);
+
+        if ($destinationCountry === null) {
+            return new EntryResult(EntryStatus::Unknown, "No entry rule for airport {$destination}, check manually");
+        }
+
+        // BUG-039: any passport or national ID issued by the destination country = citizen.
+        if ($this->hasHomeDocument($documents, $destinationCountry)) {
+            return new EntryResult(EntryStatus::Ok, 'Citizen: no visa needed');
+        }
 
         $passports = $documents->where('type', DocumentType::Passport);
 
@@ -69,11 +85,22 @@ class EntryRequirementChecker
     /**
      * @param  Collection<int, TravelDocument>  $documents  the valid documents
      */
+    private function hasHomeDocument(Collection $documents, string $destinationCountry): bool
+    {
+        return $documents->contains(
+            fn (TravelDocument $document) => in_array($document->type, [DocumentType::Passport, DocumentType::IdCard], true)
+                && $document->issuing_country === $destinationCountry
+        );
+    }
+
+    /**
+     * @param  Collection<int, TravelDocument>  $documents  the valid documents
+     */
     private function checkPassport(string $passportCountry, string $airport, Collection $documents): EntryResult
     {
         $from = $this->countries->name($passportCountry);
         // The destination country comes from the airports table (B13a).
-        $destination = Airport::find($airport)?->country;
+        $destination = Airport::countryOf($airport);
 
         if ($destination === null) {
             return new EntryResult(EntryStatus::Unknown, "No entry rule for {$from} → airport {$airport}, check manually");
@@ -81,15 +108,16 @@ class EntryRequirementChecker
 
         $to = $this->countries->name($destination);
 
-        if ($passportCountry === $destination) {
-            return new EntryResult(EntryStatus::Ok, "Citizen of {$to}: no visa needed");
+        $cacheKey = $passportCountry.'|'.$destination;
+        if (! array_key_exists($cacheKey, $this->requirementCache)) {
+            $this->requirementCache[$cacheKey] = EntryRule::query()
+                ->where('passport_country', $passportCountry)
+                ->where('destination_country', $destination)
+                ->value('requirement');
         }
+        $requirement = $this->requirementCache[$cacheKey];
 
-        $requirement = EntryRule::query()
-            ->where('passport_country', $passportCountry)
-            ->where('destination_country', $destination)
-            ->value('requirement');
-
+        // Same-country rows in Passport Index are "-1" (numeric → visa-free days / home).
         if (is_numeric($requirement) || in_array($requirement, self::NO_DOCUMENT_NEEDED, true)) {
             return new EntryResult(EntryStatus::Ok, "No visa needed for {$to}");
         }
@@ -102,7 +130,8 @@ class EntryRequirementChecker
             return $this->checkEntryDocuments($documents, $destination, $to);
         }
 
-        return new EntryResult(EntryStatus::Unknown, "No entry rule for {$from} → {$to}, check manually");
+        // Missing or unrecognised pair: advisory only — never "Visa required" (BUG-039).
+        return new EntryResult(EntryStatus::Unknown, 'No rule found: the agent decides');
     }
 
     /**

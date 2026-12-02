@@ -24,6 +24,15 @@ class FareService
 {
     private const CURRENCY = 'USD';
 
+    /** @var Collection<int, Fare>|null */
+    private ?Collection $fareRows = null;
+
+    /** @var Collection<int, TripFare>|null */
+    private ?Collection $tripFareRows = null;
+
+    /** @var Collection<string, Fee>|null */
+    private ?Collection $feeRows = null;
+
     /**
      * @param  list<array{cabin_class: CabinClass, type: PassengerType}>  $passengers
      * @param  array{extra_bags?: int, extra_kg?: int, fees?: list<FeeCode>}  $extras
@@ -183,11 +192,11 @@ class FareService
         $prefix = $labelPrefix !== '' ? $labelPrefix.' ' : "{$origin}→{$destination} ";
 
         foreach ($this->groupPassengers($passengers) as $group) {
-            $tripFare = TripFare::query()
-                ->forTrip($origin, $destination)
-                ->where('cabin_class', $group['cabin_class'])
-                ->where('passenger_type', $group['type'])
-                ->first();
+            $tripFare = $this->tripFares()
+                ->first(fn (TripFare $row) => $row->origin_code === $origin
+                    && $row->destination_code === $destination
+                    && $row->cabin_class === $group['cabin_class']
+                    && $row->passenger_type === $group['type']);
 
             if ($tripFare === null) {
                 return null;
@@ -229,11 +238,21 @@ class FareService
 
     private function fareCents(CabinClass $cabin, PassengerType $type, ?string $origin = null, ?string $destination = null): int
     {
-        $fares = Fare::query()->where('cabin_class', $cabin)->where('passenger_type', $type);
+        $rows = $this->fares()->filter(
+            fn (Fare $fare) => $fare->cabin_class === $cabin && $fare->passenger_type === $type,
+        );
 
-        $cents = ($origin !== null && $destination !== null
-            ? (clone $fares)->forRoute($origin, $destination)->value('amount_cents')
-            : null) ?? $fares->defaults()->value('amount_cents');
+        $cents = null;
+        if ($origin !== null && $destination !== null) {
+            $cents = $rows->first(
+                fn (Fare $fare) => $fare->origin_airport_code === $origin
+                    && $fare->destination_airport_code === $destination,
+            )?->amount_cents;
+        }
+
+        $cents ??= $rows->first(
+            fn (Fare $fare) => $fare->origin_airport_code === null && $fare->destination_airport_code === null,
+        )?->amount_cents;
 
         if ($cents === null) {
             throw new FareNotFound(
@@ -242,6 +261,32 @@ class FareService
         }
 
         return $cents;
+    }
+
+    /**
+     * @return Collection<int, Fare>
+     */
+    private function fares(): Collection
+    {
+        return $this->fareRows ??= Fare::query()->get();
+    }
+
+    /**
+     * @return Collection<int, TripFare>
+     */
+    private function tripFares(): Collection
+    {
+        return $this->tripFareRows ??= TripFare::query()->get();
+    }
+
+    /**
+     * @return Collection<string, Fee>
+     */
+    private function fees(): Collection
+    {
+        return $this->feeRows ??= Fee::query()->get()->keyBy(
+            fn (Fee $fee) => $fee->code instanceof FeeCode ? $fee->code->value : (string) $fee->code,
+        );
     }
 
     /**
@@ -269,11 +314,12 @@ class FareService
 
                 foreach ($reservation->passengers as $passenger) {
                     $cabin = $passenger->cabin_class ?? CabinClass::Economy;
-                    $trip = TripFare::query()
-                        ->forTrip($origin, $destination)
-                        ->where('cabin_class', $cabin)
-                        ->where('passenger_type', $passenger->type)
-                        ->first();
+                    $trip = $this->tripFares()->first(
+                        fn (TripFare $row) => $row->origin_code === $origin
+                            && $row->destination_code === $destination
+                            && $row->cabin_class === $cabin
+                            && $row->passenger_type === $passenger->type,
+                    );
 
                     if ($trip !== null) {
                         $allocated = $this->splitProportionally(
@@ -319,11 +365,12 @@ class FareService
 
         foreach ($reservation->passengers as $passenger) {
             $cabin = $passenger->cabin_class ?? CabinClass::Economy;
-            $trip = TripFare::query()
-                ->forTrip($origin, $destination)
-                ->where('cabin_class', $cabin)
-                ->where('passenger_type', $passenger->type)
-                ->first();
+            $trip = $this->tripFares()->first(
+                fn (TripFare $row) => $row->origin_code === $origin
+                    && $row->destination_code === $destination
+                    && $row->cabin_class === $cabin
+                    && $row->passenger_type === $passenger->type,
+            );
 
             $outboundFlights = $outbound->pluck('flight')->values();
             $returnFlights = $returnSegs->pluck('flight')->values();
@@ -517,15 +564,20 @@ class FareService
         );
     }
 
-    private function feeLine(FeeCode $code, int $quantity): array
+    public function feeAmountCents(FeeCode $code): int
     {
-        $cents = Fee::query()->where('code', $code)->value('amount_cents');
+        $fee = $this->fees()->get($code->value);
 
-        if ($cents === null) {
+        if ($fee === null) {
             throw new FareNotFound("No fee for {$code->label()}.");
         }
 
-        return $this->line($code->label(), $quantity, $cents);
+        return (int) $fee->amount_cents;
+    }
+
+    private function feeLine(FeeCode $code, int $quantity): array
+    {
+        return $this->line($code->label(), $quantity, $this->feeAmountCents($code));
     }
 
     /**

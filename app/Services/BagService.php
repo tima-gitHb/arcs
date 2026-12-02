@@ -164,18 +164,30 @@ class BagService
         }
 
         $allowance = $this->allowances->for($passenger, $direction, $leg);
-        $bagsQuery = $passenger->bags()
-            ->where('direction', $direction)
-            ->whereNull('offloaded_at')
-            ->orderBy('id');
+        $destination = $leg !== null
+            ? $this->journeys->finalDestinationOfLeg($passenger->reservation, $leg)
+            : null;
 
-        if ($leg !== null) {
-            $bagsQuery->where('destination', $this->journeys->finalDestinationOfLeg($passenger->reservation, $leg));
+        // Reuse eager-loaded bags when the page already filtered the same direction/destination.
+        if ($passenger->relationLoaded('bags')) {
+            $bags = $passenger->bags
+                ->where('direction', $direction)
+                ->whereNull('offloaded_at')
+                ->when($destination !== null, fn ($c) => $c->where('destination', $destination))
+                ->sortBy('id')
+                ->values();
+        } else {
+            $bagsQuery = $passenger->bags()
+                ->where('direction', $direction)
+                ->whereNull('offloaded_at')
+                ->orderBy('id');
+            if ($destination !== null) {
+                $bagsQuery->where('destination', $destination);
+            }
+            $bags = $bagsQuery->get();
         }
 
-        $counted = $bagsQuery
-            ->get()
-            ->filter(fn (Bag $bag) => $bag->type->countsTowardAllowance());
+        $counted = $bags->filter(fn (Bag $bag) => $bag->type->countsTowardAllowance());
 
         $piecesUsed = $counted->count();
         $kgUsed = (float) $counted->sum(fn (Bag $bag) => (float) $bag->weight_kg);

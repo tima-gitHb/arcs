@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Airport;
 use App\Models\Flight;
 
 /**
@@ -64,9 +65,7 @@ final class ConnectionTime
             return false;
         }
 
-        $minimum = (int) ($previous->destinationAirport?->min_connection_minutes
-            ?? $previous->loadMissing('destinationAirport')->destinationAirport?->min_connection_minutes
-            ?? 60);
+        $minimum = Airport::minConnectionMinutesOf($previous->destination);
 
         return $minutes < $minimum;
     }

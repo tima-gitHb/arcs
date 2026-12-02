@@ -72,7 +72,7 @@
         </table>
 
         <div class="barcode">
-            {!! $tag['barcodeSvg'] !!}
+            <img src="{{ $tag['barcodePng'] }}" alt="" width="280" height="50" style="width: 7cm; height: auto;">
             <div class="num">{{ $bag->tag_no }}</div>
         </div>
 

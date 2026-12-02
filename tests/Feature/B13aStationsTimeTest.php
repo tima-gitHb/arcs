@@ -167,8 +167,9 @@ class B13aStationsTimeTest extends TestCase
 
         $result = app(EntryRequirementChecker::class)->check($passenger);
 
+        $this->assertSame('IT', Airport::countryOf('MXP'));
         $this->assertSame(EntryStatus::Ok, $result->status);
-        $this->assertStringContainsString('Italy', $result->message);
+        $this->assertSame('Citizen: no visa needed', $result->message);
     }
 
     // --- 2. Station on staff -----------------------------------------------------------------
@@ -436,7 +437,8 @@ class B13aStationsTimeTest extends TestCase
         $this->assertFalse($flight->isCheckinWindowOpen());
         $this->assertTrue($flight->isLateCheckInOpen());
 
-        // StatusService agrees: a Paris agent at 12:01 UTC is too late.
+        // CR-20 closes check-in 45 min before departure (12:15 UTC here), not the stored window end.
+        $this->travelTo(Carbon::parse('2026-11-15 12:16', 'UTC'));
         $passenger = $this->passengerOn($flight);
         $this->seatPassenger($passenger);
         $this->expectException(InvalidStatusChange::class);

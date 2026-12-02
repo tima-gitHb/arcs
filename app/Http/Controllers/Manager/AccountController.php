@@ -119,12 +119,20 @@ class AccountController extends Controller
 
     public function sendResetLink(User $user): RedirectResponse
     {
-        return $this->run($user, fn () => $this->accounts->sendResetLink($user), 'Password reset link sent.');
+        return $this->runTemporaryPassword(
+            $user,
+            fn () => $this->accounts->sendResetLink($user),
+            'A temporary password was emailed.',
+        );
     }
 
     public function resendWelcome(User $user): RedirectResponse
     {
-        return $this->run($user, fn () => $this->accounts->resendWelcome($user), 'Welcome email sent.');
+        return $this->runTemporaryPassword(
+            $user,
+            fn () => $this->accounts->resendWelcome($user),
+            'Welcome email sent.',
+        );
     }
 
     /**
@@ -139,5 +147,23 @@ class AccountController extends Controller
         }
 
         return redirect()->route('manager.accounts.show', $user)->with('success', $success);
+    }
+
+    /**
+     * Like run(), but flashes the temporary password once for the Manager (BUG-038).
+     *
+     * @param  callable(): string  $action
+     */
+    private function runTemporaryPassword(User $user, callable $action, string $success): RedirectResponse
+    {
+        try {
+            $temporaryPassword = $action();
+        } catch (DomainException $e) {
+            return redirect()->route('manager.accounts.show', $user)->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('manager.accounts.show', $user)
+            ->with('success', $success)
+            ->with('temporary_password', $temporaryPassword);
     }
 }

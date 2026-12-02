@@ -1,4 +1,4 @@
-<x-mail::message>
+<x-mail::message arcs-mail-audience="passenger">
 # Refund {{ $reservation->pnr }}
 
 Your booking has been partially or fully cancelled. A refund has been processed to the card used at booking.

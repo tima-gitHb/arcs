@@ -63,12 +63,12 @@ class G5LateCheckInTest extends TestCase
     {
         $passenger = $this->passengerOn($this->flight);
 
-        // The normal check-in is closed…
+        // The normal check-in is closed (CR-20: Boarding is not an open check-in status)…
         try {
             app(StatusService::class)->checkIn($passenger, $this->gateAgent);
-            $this->fail('Expected "Check-in closed".');
+            $this->fail('Expected check-in to be refused.');
         } catch (InvalidStatusChange $exception) {
-            $this->assertSame('Check-in closed', $exception->getMessage());
+            $this->assertSame("Check-in not open: {$this->flight->flight_no} is Boarding", $exception->getMessage());
         }
 
         // …and the override needs a reason and a Manager's email and password.

@@ -203,6 +203,9 @@ class ExchangeService
                     ]);
                 }
 
+                $this->journeys->forgetSegmentKeep($reservation);
+                $reservation->unsetRelation('segments');
+
                 foreach ($passengers as $passenger) {
                     $coupon = $passenger->coupons()->create([
                         'reservation_segment_id' => $segment->id,
@@ -277,6 +280,10 @@ class ExchangeService
                     ));
                 }
             }
+
+            $this->journeys->forgetSegmentKeep($reservation);
+            $reservation->unsetRelation('segments');
+            $reservation->load('segments.flight');
 
             return ['payment' => $payment, 'preview' => $preview, 'new_coupons' => $createdCoupons];
         });

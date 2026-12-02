@@ -54,19 +54,20 @@ class ExcessPaymentController extends Controller
                 );
             });
         } catch (\InvalidArgumentException $exception) {
-            return $screen->withInput($safeInput())->with('error', $exception->getMessage());
+            return $screen->withInput($safeInput())->with('error', $exception->getMessage())->with('checkin_step', 'payment');
         }
 
         if ($payment === null) {
-            return $screen->withInput($safeInput())->with('error', 'No excess payment is due.');
+            return $screen->withInput($safeInput())->with('error', 'No excess payment is due.')->with('checkin_step', 'payment');
         }
 
         if ($payment->status !== PaymentStatus::Succeeded) {
-            return $screen->withInput($safeInput())->with('error', 'Card declined');
+            return $screen->withInput($safeInput())->with('error', 'Card declined')->with('checkin_step', 'payment');
         }
 
         return $screen
             ->with('success', 'Excess baggage paid.')
-            ->with('excess_payment_id', $payment->id);
+            ->with('excess_payment_id', $payment->id)
+            ->with('checkin_step', 'payment');
     }
 }

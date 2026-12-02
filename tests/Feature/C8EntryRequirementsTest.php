@@ -98,7 +98,7 @@ class C8EntryRequirementsTest extends TestCase
         $result = $this->check($this->passengerOn($this->flightTo('CDG'), 'FR'));
 
         $this->assertSame(EntryStatus::Ok, $result->status);
-        $this->assertStringContainsString('France', $result->message);
+        $this->assertSame('Citizen: no visa needed', $result->message);
     }
 
     public function test_SR49_visa_free_days_and_visa_on_arrival_are_ok_without_a_visa(): void
@@ -245,7 +245,7 @@ class C8EntryRequirementsTest extends TestCase
         $result = $this->check($passenger);
 
         $this->assertSame(EntryStatus::Unknown, $result->status);
-        $this->assertSame('No entry rule for Lebanon → Italy, check manually', $result->message);
+        $this->assertSame('No rule found: the agent decides', $result->message);
 
         $this->confirm($passenger)->assertSessionHasNoErrors()->assertSessionHas('success');
         $this->assertSame(PassengerStatus::CheckedIn, $passenger->fresh()->status);
@@ -344,11 +344,12 @@ class C8EntryRequirementsTest extends TestCase
 
     public function test_SR49_existing_refusals_keep_their_order_and_messages(): void
     {
-        $flight = $this->flightWithStatus(FlightStatus::Scheduled, ['destination' => 'CDG']);
+        // CR-20: Scheduled within 3 h auto-opens; Cancelled refuses before the entry reason is asked.
+        $flight = $this->flightWithStatus(FlightStatus::Cancelled, ['destination' => 'CDG']);
         $passenger = $this->passengerOn($flight);
 
         $this->confirm($passenger)
-            ->assertSessionHas('error', 'Check-in closed')
+            ->assertSessionHas('error', "Check-in not open: {$flight->flight_no} is Cancelled")
             ->assertSessionDoesntHaveErrors('entry_reason');
     }
 

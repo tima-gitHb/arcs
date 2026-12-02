@@ -41,7 +41,7 @@
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h2 class="text-lg font-semibold text-gray-900">{{ $flight->flight_no }} · {{ $flight->origin }} → {{ $flight->destination }}</h2>
-                        <p class="text-sm text-gray-600">Departs <x-local-time :at="$flight->departure_at" :airport="$flight->origin" format="d M Y H:i" /> · {{ $flight->status->label() }}</p>
+                        <p class="text-sm text-gray-600">Departs <x-local-time :at="$flight->departure_at" :airport="$flight->origin" format="d M Y H:i" /> · {{ $flight->displayedStatus()->label() }}</p>
                     </div>
 
                     <button type="button" onclick="window.print()" class="no-print arcs-btn-secondary">Print</button>

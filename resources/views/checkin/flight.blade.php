@@ -22,12 +22,12 @@
                 </p>
             </div>
         </div>
-        <x-status-badge :status="$flight->status" />
+        <x-status-badge :status="$flight->displayedStatus()" />
     </div>
 
     <p class="mb-6 text-sm text-gray-600">
         Departure <x-local-time :at="$flight->departure_at" :airport="$flight->origin" format="d M H:i" />
-        · {{ $flight->status->label() }}
+        · {{ $flight->displayedStatus()->label() }}
     </p>
 
     <div class="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

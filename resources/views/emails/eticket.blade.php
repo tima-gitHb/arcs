@@ -1,4 +1,4 @@
-<x-mail::message>
+<x-mail::message arcs-mail-audience="passenger">
 # E-ticket {{ $reservation->pnr }}
 
 Booking confirmed. Give this PNR to the passenger for check-in.

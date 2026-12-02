@@ -98,8 +98,9 @@ class C23CheckinPerLegTest extends TestCase
         } catch (InvalidStatusChange $exception) {
             $this->assertTrue(
                 str_contains($exception->getMessage(), 'Check-in closed')
+                || str_contains($exception->getMessage(), 'Check-in not open')
                 || str_contains($exception->getMessage(), 'CheckinOpen')
-                || str_contains($exception->getMessage(), 'check-in'),
+                || str_contains(strtolower($exception->getMessage()), 'check-in'),
                 $exception->getMessage(),
             );
         }

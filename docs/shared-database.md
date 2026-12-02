@@ -29,6 +29,12 @@ The password and the certificate are **never** committed. Ask Tima for them priv
        DB_USERNAME=<from Tima>
        DB_PASSWORD=<from Tima>
        MYSQL_ATTR_SSL_CA=C:/softwareProject/certs/tidb-ca.pem
+       DB_PERSISTENT=true
+       SESSION_DRIVER=file
+       CACHE_STORE=file
+
+   (`DB_PERSISTENT=true` keeps the TLS connection to Frankfurt open between requests;
+   file session/cache avoid extra round-trips to the remote database on every page.)
 
 6. Check: `php artisan config:clear` then `php artisan db:show`. You should see TiDB,
    database `arcs`, and about 31 tables. On a connection error, send Tima your IP so she can

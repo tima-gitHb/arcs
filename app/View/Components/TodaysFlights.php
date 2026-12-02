@@ -31,11 +31,21 @@ class TodaysFlights extends Component
         // The attribute is the manager filter. The other roles keep their own station.
         $applied = $this->role === Role::Manager ? $this->station : $user?->airport_code;
 
-        $this->flights = Flight::query()
-            ->when($user, fn ($query) => $query->departingToday($user), fn ($query) => $query->whereBetween('departure_at', [now()->startOfDay(), now()->endOfDay()]))
-            ->when($applied, fn ($query, string $code) => $query->departingFrom($code))
-            ->orderBy('departure_at')
-            ->get();
+        // One departingToday query per request when the layout and page both render this (BUG-037).
+        $cacheKey = 'arcs.todays_flights.'.$this->role->value.'.'.($applied ?? 'all');
+        $attributes = request()->attributes;
+        if (! $attributes->has($cacheKey)) {
+            $attributes->set(
+                $cacheKey,
+                Flight::query()
+                    ->when($user, fn ($query) => $query->departingToday($user), fn ($query) => $query->whereBetween('departure_at', [now()->startOfDay(), now()->endOfDay()]))
+                    ->when($applied, fn ($query, string $code) => $query->departingFrom($code))
+                    ->orderBy('departure_at')
+                    ->get(),
+            );
+        }
+
+        $this->flights = $attributes->get($cacheKey);
     }
 
     /**

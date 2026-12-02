@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\FlightStatus;
 use App\Models\Concerns\StoresTimesInUtc;
 use App\Services\FlightScheduleService;
+use App\Support\Limits;
 use App\Support\LocalTime;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -177,12 +178,88 @@ class Flight extends Model
     }
 
     /**
-     * Is now() inside the check-in window (both ends included)? SR-30.
-     * Time only: StatusService::checkIn() also requires the CheckinOpen status (SR-25).
+     * Is now() inside the stored check-in window (both ends included)? Time only.
+     * Prefer isCheckInOpen() for whether agents may check passengers in (CR-20).
      */
     public function isCheckinWindowOpen(): bool
     {
         return now()->between($this->checkin_opens_at, $this->checkin_closes_at);
+    }
+
+    /**
+     * Instant when check-in closes: 45 min before departure (SR-30 / CR-20).
+     */
+    public function checkInClosesAt(): Carbon
+    {
+        return $this->departure_at->copy()->subMinutes(Limits::checkInClosesMinutesBefore());
+    }
+
+    /**
+     * Instant when a Scheduled flight opens check-in automatically: 3 h before departure (CR-20).
+     */
+    public function checkInAutoOpensAt(): Carbon
+    {
+        return $this->departure_at->copy()->subMinutes(Limits::checkInOpensMinutesBefore());
+    }
+
+    /**
+     * Check-in is open now (CR-20): more than 45 min to departure, and either the Manager
+     * set Check-in open, or the flight is still Scheduled and within 3 h of departure.
+     * Closed / Cancelled / Delayed / Boarding / Departed are never open.
+     */
+    public function isCheckInOpen(): bool
+    {
+        if (! $this->departure_at->gt(now()->addMinutes(Limits::checkInClosesMinutesBefore()))) {
+            return false;
+        }
+
+        return match ($this->status) {
+            FlightStatus::CheckinOpen => true,
+            FlightStatus::Scheduled => $this->departure_at->lte(now()->addMinutes(Limits::checkInOpensMinutesBefore())),
+            default => false,
+        };
+    }
+
+    /**
+     * Status shown to staff (CR-20): a Scheduled flight that is auto-open looks like Check-in open.
+     * The stored status is unchanged.
+     */
+    public function displayedStatus(): FlightStatus
+    {
+        if ($this->status === FlightStatus::Scheduled && $this->isCheckInOpen()) {
+            return FlightStatus::CheckinOpen;
+        }
+
+        return $this->status;
+    }
+
+    /**
+     * Why check-in is refused right now (CR-20).
+     */
+    public function checkInNotOpenMessage(): string
+    {
+        if (in_array($this->status, [
+            FlightStatus::Cancelled,
+            FlightStatus::Closed,
+            FlightStatus::Delayed,
+            FlightStatus::Boarding,
+            FlightStatus::Departed,
+        ], true)) {
+            return "Check-in not open: {$this->flight_no} is {$this->status->label()}";
+        }
+
+        if (! $this->departure_at->gt(now()->addMinutes(Limits::checkInClosesMinutesBefore()))) {
+            $closedLocal = $this->atOrigin($this->checkInClosesAt())?->format('H:i')
+                ?? $this->checkInClosesAt()->format('H:i');
+            $minutes = Limits::checkInClosesMinutesBefore();
+
+            return "Check-in closed: it closed at {$closedLocal} ({$minutes} min before departure)";
+        }
+
+        $opensLocal = $this->atOrigin($this->checkInAutoOpensAt())?->format('H:i')
+            ?? $this->checkInAutoOpensAt()->format('H:i');
+
+        return "Check-in not open yet: it opens automatically at {$opensLocal}";
     }
 
     /**

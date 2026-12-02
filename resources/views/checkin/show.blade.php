@@ -16,7 +16,9 @@
         $showSeatMap = $picking || ($canChange && $changingSeat);
 
         // Booked opens on Documents. Checked in (and later statuses) open on Done.
-        // A validation error, an open edit, or Change seat opens that step instead.
+        // A validation error, an open edit, Change seat, or a flashed checkin_step (BUG-040) opens that step instead.
+        $checkinSteps = ['Documents', 'Seat', 'Bags & equipment', 'Services', 'Payment', 'Done'];
+        $checkinHashes = ['documents', 'seat', 'bags', 'services', 'payment', 'done'];
         $initialStep = $legStatus === \App\Enums\PassengerStatus::Booked ? 0 : 5;
         if ($errors->getBag('addDocument')->any() || $errors->getBag('editDocument')->any() || $editing || $errors->has('email') || old('_email_form') === '1') {
             $initialStep = 0;
@@ -28,10 +30,9 @@
             $initialStep = 3;
         } elseif ($errors->has('card_number') || $errors->has('card_expiry') || $errors->has('card_cvc') || $errors->has('card_name') || $errors->has('entry_reason')) {
             $initialStep = 4;
+        } elseif (($flashStep = session('checkin_step')) && ($flashIndex = array_search($flashStep, $checkinHashes, true)) !== false) {
+            $initialStep = $flashIndex;
         }
-
-        $checkinSteps = ['Documents', 'Seat', 'Bags & equipment', 'Services', 'Payment', 'Done'];
-        $checkinHashes = ['documents', 'seat', 'bags', 'services', 'payment', 'done'];
         $cabinLabel = ($currentSeat?->cabin_class ?? $passenger->cabin_class)?->label();
         $initials = strtoupper(mb_substr((string) $passenger->first_name, 0, 1).mb_substr((string) $passenger->last_name, 0, 1));
         $legs = $journeyFlights ?? collect();
@@ -62,10 +63,12 @@
             ->implode(' · ') ?: ($currentSeat?->seat_no ?? '—');
 
         $allowance = app(\App\Services\AllowanceService::class)->for($passenger, null, $activeLeg);
-        $excess = app(\App\Services\BagService::class)->excess($passenger, null, $activeLeg);
         $bagsService = app(\App\Services\BagService::class);
-        $dueCents = $excess->priceIsSet() ? $bagsService->excessDueCents($passenger, null, $activeLeg) : 0;
+        $excess = $bagsService->excess($passenger, null, $activeLeg);
         $paidCents = $bagsService->excessPaidCents($passenger);
+        $dueCents = ($excess->priceIsSet() && $excess->hasExcess())
+            ? max(0, $excess->quote->totalCents - $paidCents)
+            : 0;
         $servicesCount = $passenger->specialServices->count();
 
         $seatStates = \App\Models\SeatAssignment::query()

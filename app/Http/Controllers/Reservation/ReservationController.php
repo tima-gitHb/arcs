@@ -310,10 +310,15 @@ class ReservationController extends Controller
             'segments.flight',
             'passengers.accompanyingAdult',
             'passengers.seatAssignment.seat',
+            'passengers.coupons.segment',
             'passengers.coupons.flight',
             'passengers.coupons.seatAssignment.seat',
             'payments',
         ]);
+        // Inverse relation for AllowanceService / JourneyService (preventLazyLoading).
+        $reservation->passengers->each(
+            fn ($passenger) => $passenger->setRelation('reservation', $reservation),
+        );
 
         return view('reservation.confirmation', [
             'reservation' => $reservation,
@@ -362,8 +367,11 @@ class ReservationController extends Controller
 
             $selectedFlight?->load([
                 'reservations' => fn ($query) => $query->orderBy('id'),
+                'reservations.flight',
+                'reservations.segments.flight',
                 'reservations.passengers.accompanyingAdult',
                 'reservations.passengers.seatAssignment.seat',
+                'reservations.passengers.coupons.seatAssignment.seat',
             ]);
         }
 

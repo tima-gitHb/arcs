@@ -31,10 +31,10 @@ class SeatController extends Controller
         try {
             $seats->assign($passenger, $seat, $request->user(), $flight);
         } catch (SeatTaken|SeatNotAllowed $exception) {
-            return $screen->with('error', $exception->getMessage());
+            return $screen->with('error', $exception->getMessage())->with('checkin_step', 'seat');
         }
 
-        return $screen->with('success', 'Seat '.$seat->seat_no.' assigned.');
+        return $screen->with('success', 'Seat '.$seat->seat_no.' assigned.')->with('checkin_step', 'seat');
     }
 
     /**
@@ -54,9 +54,9 @@ class SeatController extends Controller
         try {
             $seats->change($passenger, $seat, $request->user(), $flight);
         } catch (SeatTaken|SeatNotAllowed $exception) {
-            return $screen->with('error', $exception->getMessage());
+            return $screen->with('error', $exception->getMessage())->with('checkin_step', 'seat');
         }
 
-        return $screen->with('success', 'Seat changed, new boarding pass ready');
+        return $screen->with('success', 'Seat changed, new boarding pass ready')->with('checkin_step', 'seat');
     }
 }

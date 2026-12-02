@@ -102,13 +102,11 @@
                 </div>
             @elseif ($stationCode)
                 @php
-                    $staffStation = $user->relationLoaded('airport')
-                        ? $user->airport
-                        : $user->airport()->first();
+                    $staffStationCity = \App\Models\Airport::cityOf($stationCode);
                 @endphp
                 <div class="rounded-2xl px-3 py-2.5" style="background: var(--arcs-side-active);">
                     <p class="text-sm font-semibold">
-                        {{ $stationCode }}@if ($staffStation) · {{ $staffStation->city }}@endif
+                        {{ $stationCode }}@if ($staffStationCity) · {{ $staffStationCity }}@endif
                     </p>
                     <p class="mt-0.5 text-xs text-white/60">
                         <x-local-time :at="now()" :airport="$stationCode" format="H:i" /> local

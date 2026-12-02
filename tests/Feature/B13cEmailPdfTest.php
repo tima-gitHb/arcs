@@ -29,12 +29,17 @@ class B13cEmailPdfTest extends TestCase
 
     private const FOOTER = 'data-arcs-mail="footer"';
 
-    private function assertArcsLayout(string $html): void
+    private function assertArcsLayout(string $html, string $audience = 'staff'): void
     {
         $this->assertStringContainsString(self::HEADER, $html);
         $this->assertStringContainsString(self::FOOTER, $html);
         $this->assertStringContainsString('Airline Reservation &amp; Check-in System', $html);
-        $this->assertStringContainsString('Sent by ARCS to airline staff. Please do not reply to this email.', $html);
+        if ($audience === 'passenger') {
+            $this->assertStringContainsString('Arcs Air · Sent by ARCS. Please do not reply to this email.', $html);
+            $this->assertStringNotContainsString('to airline staff', $html);
+        } else {
+            $this->assertStringContainsString('Sent by ARCS to airline staff. Please do not reply to this email.', $html);
+        }
         // Laravel's default footer is replaced, not kept beside ours.
         $this->assertStringNotContainsString('All rights reserved', $html);
     }
@@ -45,7 +50,7 @@ class B13cEmailPdfTest extends TestCase
     {
         $user = User::factory()->create(['name' => 'Joe Saliba', 'role' => Role::Gate]);
 
-        $html = (string) (new WelcomeAccount)->toMail($user)->render();
+        $html = (string) (new WelcomeAccount('TempPass1'))->toMail($user)->render();
 
         $this->assertArcsLayout($html);
         $this->assertStringContainsString('Hello Joe Saliba,', $html);
@@ -67,7 +72,7 @@ class B13cEmailPdfTest extends TestCase
 
         $html = (new ETicketMail($reservation->fresh(), $payment))->render();
 
-        $this->assertArcsLayout($html);
+        $this->assertArcsLayout($html, 'passenger');
         $this->assertStringContainsString('E-ticket K7M2NP', $html);
         $this->assertStringContainsString('Lea Morel', $html);
     }

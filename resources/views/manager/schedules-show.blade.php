@@ -134,7 +134,7 @@
                             <tr>
                                 <td class="arcs-mono">{{ $flight->departureLocal()->toDateString() }}</td>
                                 <td><x-local-time :at="$flight->departure_at" :airport="$flight->origin" format="H:i" /></td>
-                                <td><x-status-badge :status="$flight->status" /></td>
+                                <td><x-status-badge :status="$flight->displayedStatus()" /></td>
                                 <td class="arcs-mono">{{ $flight->coupons_count }}</td>
                                 <td class="text-right">
                                     <a href="{{ route('manager.flights.show', $flight) }}" class="mr-3 text-sm font-medium hover:underline" style="color: var(--arcs-accent-text);">Open</a>

@@ -8,6 +8,7 @@ use App\Notifications\WelcomeAccount;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
@@ -124,8 +125,10 @@ class AccountTest extends TestCase
             $html = (string) $notification->toMail($user)->render();
             $this->assertStringContainsString('temporary password', strtolower($html));
             $this->assertStringContainsString('manager', strtolower($html));
+            $this->assertStringContainsString('joe@arcs.test', $html);
+            $this->assertStringContainsString($notification->temporaryPassword, $html);
             $this->assertStringNotContainsString('Set your password', $html);
-            $this->assertNull($notification->toMail($user)->actionUrl);
+            $this->assertSame(route('login'), $notification->toMail($user)->actionUrl);
 
             return true;
         });
@@ -148,24 +151,31 @@ class AccountTest extends TestCase
             ->assertSee('Locked');
     }
 
-    public function test_send_reset_link_sends_password_reset(): void
+    public function test_send_reset_link_emails_a_temporary_password(): void
     {
         Notification::fake();
-        $user = User::factory()->create(['role' => Role::Gate]);
+        $user = User::factory()->create(['role' => Role::Gate, 'must_change_password' => false]);
         $this->actingAsRole('manager');
 
-        $this->post("/manager/accounts/{$user->id}/reset-link")
+        $response = $this->post("/manager/accounts/{$user->id}/reset-link")
             ->assertRedirect()
-            ->assertSessionHas('success');
+            ->assertSessionHas('success')
+            ->assertSessionHas('temporary_password');
 
-        Notification::assertSentTo($user, ResetPassword::class);
+        $user->refresh();
+        $this->assertTrue($user->must_change_password);
+        $temporary = $response->getSession()->get('temporary_password');
+        $this->assertTrue(Hash::check($temporary, $user->password));
+
+        Notification::assertSentTo($user, WelcomeAccount::class);
+        Notification::assertNotSentTo($user, ResetPassword::class);
 
         // A second request within 60 seconds is throttled: its message is shown, not an error page.
         $this->post("/manager/accounts/{$user->id}/reset-link")
             ->assertRedirect()
             ->assertSessionHas('error', trans('passwords.throttled'));
 
-        Notification::assertSentToTimes($user, ResetPassword::class, 1);
+        Notification::assertSentToTimes($user, WelcomeAccount::class, 1);
     }
 
     public function test_reset_link_is_refused_for_locked_or_deactivated_account(): void

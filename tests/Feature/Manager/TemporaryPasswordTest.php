@@ -3,6 +3,7 @@
 namespace Tests\Feature\Manager;
 
 use App\Enums\Role;
+use App\Models\AuditEntry;
 use App\Models\User;
 use App\Notifications\WelcomeAccount;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -11,18 +12,39 @@ use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 /**
- * M20 / CR-11 — temporary password at first login.
- *
- * Create shows a temporary password once (session flash). The account has
- * must_change_password. Login still lands on the role home, then middleware
- * sends the user to "Choose a new password". Other pages redirect there too;
- * logout still works. After the change, the flag is cleared and the role home
- * is reachable. The welcome email tells them to use the Manager's temporary
- * password and never includes that password.
+ * BUG-038 / M20 — temporary password in the welcome email; forced change on first login.
  */
 class TemporaryPasswordTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_welcome_email_contains_the_temporary_password_and_login_email(): void
+    {
+        Notification::fake();
+        $this->actingAsRole(Role::Manager);
+
+        $response = $this->post('/manager/accounts', [
+            'name' => 'Maya Khoury',
+            'email' => 'maya@arcs.test',
+            'role' => Role::Checkin->value,
+            'airport_code' => 'CDG',
+        ])->assertRedirect();
+
+        $user = User::where('email', 'maya@arcs.test')->firstOrFail();
+        $password = $response->getSession()->get('temporary_password');
+        $this->assertIsString($password);
+
+        Notification::assertSentTo($user, WelcomeAccount::class, function (WelcomeAccount $notification) use ($user, $password) {
+            $html = (string) $notification->toMail($user)->render();
+
+            $this->assertStringContainsString($password, $html);
+            $this->assertStringContainsString('maya@arcs.test', $html);
+            $this->assertStringContainsString(route('login'), $html);
+            $this->assertStringContainsString('temporary password', strtolower($html));
+
+            return true;
+        });
+    }
 
     public function test_creating_an_account_shows_the_temporary_password_once_and_flags_the_user(): void
     {
@@ -50,37 +72,9 @@ class TemporaryPasswordTest extends TestCase
             ->assertOk()
             ->assertSee($password, false);
 
-        // A later visit has no flash: the password is not shown again.
         $this->get(route('manager.accounts.show', $user))
             ->assertOk()
             ->assertDontSee($password, false);
-    }
-
-    public function test_the_welcome_email_mentions_the_temporary_password_but_does_not_include_it(): void
-    {
-        Notification::fake();
-        $this->actingAsRole(Role::Manager);
-
-        $response = $this->post('/manager/accounts', [
-            'name' => 'Maya Khoury',
-            'email' => 'maya@arcs.test',
-            'role' => Role::Checkin->value,
-            'airport_code' => 'CDG',
-        ])->assertRedirect();
-
-        $user = User::where('email', 'maya@arcs.test')->firstOrFail();
-        $password = $response->getSession()->get('temporary_password');
-
-        Notification::assertSentTo($user, WelcomeAccount::class, function (WelcomeAccount $notification) use ($user, $password) {
-            $html = (string) $notification->toMail($user)->render();
-
-            $this->assertStringContainsString('temporary password', strtolower($html));
-            $this->assertStringContainsString('manager', strtolower($html));
-            $this->assertStringNotContainsString('Set your password', $html);
-            $this->assertStringNotContainsString($password, $html);
-
-            return true;
-        });
     }
 
     public function test_first_login_is_sent_to_the_change_password_page(): void
@@ -95,7 +89,8 @@ class TemporaryPasswordTest extends TestCase
 
         $this->get(route('password.force'))
             ->assertOk()
-            ->assertSee('Choose a new password');
+            ->assertSee('Choose a new password')
+            ->assertSee('name="current_password"', false);
     }
 
     public function test_other_pages_also_redirect_until_the_password_is_changed(): void
@@ -117,16 +112,89 @@ class TemporaryPasswordTest extends TestCase
 
         $this->from(route('password.force'))
             ->put(route('password.force.update'), [
+                'current_password' => 'TempPass1',
                 'password' => 'NewPass99',
                 'password_confirmation' => 'NewPass99',
             ])
-            ->assertRedirect(route($user->role->homeRoute()));
+            ->assertRedirect(route($user->role->homeRoute()))
+            ->assertSessionHas('success');
 
         $user->refresh();
         $this->assertFalse($user->must_change_password);
         $this->assertTrue(Hash::check('NewPass99', $user->password));
 
         $this->get(route($user->role->homeRoute()))->assertOk();
+    }
+
+    public function test_the_temporary_password_no_longer_works_after_the_change(): void
+    {
+        $user = $this->newStaff();
+        $this->post('/login', ['email' => $user->email, 'password' => 'TempPass1']);
+
+        $this->put(route('password.force.update'), [
+            'current_password' => 'TempPass1',
+            'password' => 'NewPass99',
+            'password_confirmation' => 'NewPass99',
+        ])->assertRedirect();
+
+        $this->post('/logout');
+
+        $this->post('/login', ['email' => $user->email, 'password' => 'TempPass1'])
+            ->assertSessionHasErrors('email');
+
+        $this->post('/login', ['email' => $user->email, 'password' => 'NewPass99'])
+            ->assertRedirect(route($user->role->homeRoute()));
+    }
+
+    public function test_the_plain_password_never_appears_in_the_audit_log(): void
+    {
+        $user = $this->newStaff();
+        $this->post('/login', ['email' => $user->email, 'password' => 'TempPass1']);
+
+        $this->put(route('password.force.update'), [
+            'current_password' => 'TempPass1',
+            'password' => 'NewPass99',
+            'password_confirmation' => 'NewPass99',
+        ])->assertRedirect();
+
+        $entry = AuditEntry::query()->where('field', 'password')->sole();
+        $this->assertSame($user->id, $entry->user_id);
+        $this->assertSame('changed', $entry->new_value);
+        $this->assertStringNotContainsString('TempPass1', (string) $entry->old_value);
+        $this->assertStringNotContainsString('NewPass99', (string) $entry->new_value);
+        $this->assertStringNotContainsString('TempPass1', (string) $entry->new_value);
+    }
+
+    public function test_manager_password_reset_emails_a_temporary_password_and_forces_change(): void
+    {
+        Notification::fake();
+        $user = User::factory()->create([
+            'email' => 'rita@arcs.test',
+            'password' => 'OldPass11',
+            'role' => Role::Gate,
+            'must_change_password' => false,
+            'last_login_at' => now(),
+        ]);
+        $this->actingAsRole(Role::Manager);
+
+        $response = $this->post("/manager/accounts/{$user->id}/reset-link")
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $user->refresh();
+        $this->assertTrue($user->must_change_password);
+        $temporary = $response->getSession()->get('temporary_password');
+        $this->assertIsString($temporary);
+        $this->assertTrue(Hash::check($temporary, $user->password));
+        $this->assertFalse(Hash::check('OldPass11', $user->password));
+
+        Notification::assertSentTo($user, WelcomeAccount::class, function (WelcomeAccount $notification) use ($user, $temporary) {
+            $html = (string) $notification->toMail($user)->render();
+            $this->assertStringContainsString($temporary, $html);
+            $this->assertStringContainsString('rita@arcs.test', $html);
+
+            return true;
+        });
     }
 
     private function newStaff(): User

@@ -12,12 +12,12 @@
                 @if ($action)
                     <a href="{{ $action['url'] }}" class="mb-1 flex items-center justify-between gap-2 rounded-xl px-2 py-2 text-xs hover:bg-white/5">
                         <span class="arcs-mono font-medium text-white/90">{{ $flight->flight_no }} → {{ $flight->destination }}</span>
-                        <span class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background: var(--arcs-track); color: #374151;">{{ $flight->status->label() }}</span>
+                        <span class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background: var(--arcs-track); color: #374151;">{{ $flight->displayedStatus()->label() }}</span>
                     </a>
                 @else
                     <span class="mb-1 flex items-center justify-between gap-2 rounded-xl px-2 py-2 text-xs">
                         <span class="arcs-mono font-medium text-white/90">{{ $flight->flight_no }} → {{ $flight->destination }}</span>
-                        <span class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background: var(--arcs-track); color: #374151;">{{ $flight->status->label() }}</span>
+                        <span class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background: var(--arcs-track); color: #374151;">{{ $flight->displayedStatus()->label() }}</span>
                     </span>
                 @endif
                 <span class="sr-only"><x-local-time :at="$flight->departure_at" :airport="$flight->origin" format="H:i" /></span>
@@ -56,7 +56,7 @@
                                 <td>{{ $flight->origin }} → {{ $flight->destination }}</td>
                                 <td><x-local-time :at="$flight->departure_at" :airport="$flight->origin" format="H:i" /></td>
                                 <td>{{ $flight->gate ?? '—' }}</td>
-                                <td><x-status-badge :status="$flight->status" /></td>
+                                <td><x-status-badge :status="$flight->displayedStatus()" /></td>
                                 @if ($hasActions())
                                     <td class="text-right">
                                         @if ($action = $actionFor($flight))

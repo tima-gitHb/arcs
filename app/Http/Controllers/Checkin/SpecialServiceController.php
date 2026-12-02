@@ -25,10 +25,10 @@ class SpecialServiceController extends Controller
         try {
             $services->add($passenger, $code, $request->validated('details'), $request->user());
         } catch (SpecialServiceNotAllowed $exception) {
-            return $screen->with('error', $exception->getMessage());
+            return $screen->with('error', $exception->getMessage())->with('checkin_step', 'services');
         }
 
-        return $screen->with('success', $code->value.' added.');
+        return $screen->with('success', $code->value.' added.')->with('checkin_step', 'services');
     }
 
     public function destroy(Request $request, SpecialService $service, SpecialServiceService $services): RedirectResponse
@@ -38,9 +38,9 @@ class SpecialServiceController extends Controller
         try {
             $services->remove($service, $request->user());
         } catch (SpecialServiceNotAllowed $exception) {
-            return $screen->with('error', $exception->getMessage());
+            return $screen->with('error', $exception->getMessage())->with('checkin_step', 'services');
         }
 
-        return $screen->with('success', $service->type->value.' removed.');
+        return $screen->with('success', $service->type->value.' removed.')->with('checkin_step', 'services');
     }
 }

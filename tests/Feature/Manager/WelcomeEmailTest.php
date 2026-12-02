@@ -21,7 +21,7 @@ use Tests\TestCase;
  * Check-in and gate with no station also get:
  * "Your station hasn't been set yet. Ask your manager before your first shift."
  * Reservation and manager do not. The email tells them to log in with the Manager's
- * temporary password (never includes that password). No "Set your password" link.
+ * temporary password (shown in the email, monospace). Login link points at the login page.
  *
  * Resend is a new route, separate from "Send reset link":
  *   POST /manager/accounts/{user}/resend-welcome    manager.accounts.resend-welcome
@@ -65,8 +65,9 @@ class WelcomeEmailTest extends TestCase
         $this->assertStringContainsString('Hello Maya Khoury,', $html);
         $this->assertStringContainsString('temporary password', strtolower($html));
         $this->assertStringContainsString('manager', strtolower($html));
+        $this->assertStringContainsString('maya@arcs.test', $html);
         $this->assertStringNotContainsString('Set your password', $html);
-        $this->assertNull($notification->toMail($user)->actionUrl);
+        $this->assertSame(route('login'), $notification->toMail($user)->actionUrl);
         $this->assertStringContainsString('The ARCS team', $html);
         $this->assertStringContainsString('data-arcs-mail="header"', $html);
         $this->assertStringContainsString('data-arcs-mail="footer"', $html);
