@@ -89,28 +89,30 @@ class C1CheckinSearchTest extends TestCase
 
         $this->travelTo($flight->checkin_closes_at->copy()->addMinutes(10));
 
-        $closesLocal = $flight->atOrigin($flight->checkin_closes_at)->format('H:i');
-        $minutes = (int) $flight->checkin_closes_at->diffInMinutes($flight->departure_at);
+        $closesLocal = $flight->atOrigin($flight->checkInClosesAt())->format('H:i');
 
         $this->confirmCheckIn($passenger)
             ->assertRedirect(route('checkin.passengers.show', $passenger))
-            ->assertSessionHas('error', "Check-in closed: it closes {$minutes} min before departure ({$closesLocal})");
+            ->assertSessionHas('error', "Check-in closed: it closed at {$closesLocal} (45 min before departure)");
         $this->assertSame(PassengerStatus::Booked, $passenger->fresh()->status);
     }
 
     public function test_SR25_confirm_check_in_refused_when_flight_not_checkin_open(): void
     {
-        $passenger = $this->passengerOn($this->flightWithStatus(FlightStatus::Scheduled));
+        // CR-20: Scheduled within 3 h auto-opens; Cancelled still refuses.
+        $flight = $this->flightWithStatus(FlightStatus::Cancelled);
+        $passenger = $this->passengerOn($flight);
 
         $this->confirmCheckIn($passenger)
             ->assertRedirect(route('checkin.passengers.show', $passenger))
-            ->assertSessionHas('error', 'Check-in closed');
+            ->assertSessionHas('error', "Check-in not open: {$flight->flight_no} is Cancelled");
         $this->assertSame(PassengerStatus::Booked, $passenger->fresh()->status);
     }
 
     public function test_refused_confirm_stays_on_the_screen_with_a_red_flash(): void
     {
-        $passenger = $this->passengerOn($this->flightWithStatus(FlightStatus::Scheduled));
+        $flight = $this->flightWithStatus(FlightStatus::Cancelled);
+        $passenger = $this->passengerOn($flight);
 
         $this->followingRedirects()
             ->post(route('checkin.passengers.confirm', $passenger))
@@ -118,7 +120,7 @@ class C1CheckinSearchTest extends TestCase
             ->assertSee('Rami Haddad')
             ->assertSee('Confirm check-in')
             ->assertSee('role="alert"', false)
-            ->assertSee('Check-in closed');
+            ->assertSee("Check-in not open: {$flight->flight_no} is Cancelled");
     }
 
     public function test_SR6_successful_confirm_checks_the_passenger_in(): void

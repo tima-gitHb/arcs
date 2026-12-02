@@ -53,6 +53,18 @@ final class Limits
         return self::int('min_turnaround_minutes', 45);
     }
 
+    /** Minutes before departure when check-in closes (SR-30 / CR-20). */
+    public static function checkInClosesMinutesBefore(): int
+    {
+        return 45;
+    }
+
+    /** Minutes before departure when a Scheduled flight opens check-in automatically (CR-20). */
+    public static function checkInOpensMinutesBefore(): int
+    {
+        return 180;
+    }
+
     public static function maxConnectionHours(): int
     {
         return self::int('max_connection_hours', 24);

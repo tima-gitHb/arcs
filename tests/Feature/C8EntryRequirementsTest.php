@@ -344,11 +344,12 @@ class C8EntryRequirementsTest extends TestCase
 
     public function test_SR49_existing_refusals_keep_their_order_and_messages(): void
     {
-        $flight = $this->flightWithStatus(FlightStatus::Scheduled, ['destination' => 'CDG']);
+        // CR-20: Scheduled within 3 h auto-opens; Cancelled refuses before the entry reason is asked.
+        $flight = $this->flightWithStatus(FlightStatus::Cancelled, ['destination' => 'CDG']);
         $passenger = $this->passengerOn($flight);
 
         $this->confirm($passenger)
-            ->assertSessionHas('error', 'Check-in closed')
+            ->assertSessionHas('error', "Check-in not open: {$flight->flight_no} is Cancelled")
             ->assertSessionDoesntHaveErrors('entry_reason');
     }
 

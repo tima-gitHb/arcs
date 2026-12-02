@@ -64,7 +64,7 @@
                         </span>
                     </div>
                     <div class="flex flex-wrap gap-2">
-                        <x-status-badge :status="$flight->status" />
+                        <x-status-badge :status="$flight->displayedStatus()" />
                         <x-status-badge :label="$windowOpen ? 'Window open' : 'Window closed'" :status="$windowOpen ? 'CheckinOpen' : 'Closed'" />
                     </div>
                 </div>
@@ -123,7 +123,7 @@
                                 <p class="arcs-mono text-sm font-semibold text-gray-900">
                                     {{ $flight->flight_no }} · gate {{ $flight->gate ?? '—' }}
                                 </p>
-                                <x-status-badge :status="$flight->status" />
+                                <x-status-badge :status="$flight->displayedStatus()" />
                             </div>
                             <p class="mt-3 text-2xl font-bold tracking-tight text-gray-900">
                                 {{ $flight->origin }} → {{ $flight->destination }}

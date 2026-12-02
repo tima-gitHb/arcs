@@ -105,9 +105,8 @@ class Bug039EntryCitizenTest extends TestCase
 
         $this->travelTo($flight->checkin_closes_at->copy()->addMinutes(10));
 
-        $closesLocal = $flight->atOrigin($flight->checkin_closes_at)->format('H:i');
-        $minutes = (int) $flight->checkin_closes_at->diffInMinutes($flight->departure_at);
-        $expected = "Check-in closed: it closes {$minutes} min before departure ({$closesLocal})";
+        $closesLocal = $flight->atOrigin($flight->checkInClosesAt())->format('H:i');
+        $expected = "Check-in closed: it closed at {$closesLocal} (45 min before departure)";
 
         try {
             app(StatusService::class)->checkIn($passenger, auth()->user());

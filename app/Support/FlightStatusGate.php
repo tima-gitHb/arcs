@@ -28,7 +28,9 @@ final class FlightStatusGate
                 FlightStatus::Scheduled,
                 FlightStatus::CheckinOpen,
             ], true),
-            FlightAction::CheckIn => $status === FlightStatus::CheckinOpen,
+            // CR-20: Check-in open (manual) or Scheduled within the automatic 3 h window,
+            // and more than 45 min to departure. Other statuses never allow check-in.
+            FlightAction::CheckIn => $flight->isCheckInOpen(),
             FlightAction::Board => $status === FlightStatus::Boarding,
         };
     }
@@ -49,7 +51,7 @@ final class FlightStatusGate
             FlightAction::ChangeSeat => "{$flight->flight_no} is {$label}: the seat cannot be changed.",
             FlightAction::Refund => "{$flight->flight_no} is {$label}: it cannot be refunded.",
             FlightAction::Exchange => "{$flight->flight_no} is {$label}: it cannot be exchanged.",
-            FlightAction::CheckIn => 'Check-in closed',
+            FlightAction::CheckIn => $flight->checkInNotOpenMessage(),
             FlightAction::Board => 'Boarding has not started',
         };
 

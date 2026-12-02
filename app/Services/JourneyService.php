@@ -455,7 +455,7 @@ class JourneyService
 
             foreach ($atStation as $leg) {
                 $first = $this->flightsOfLeg($passenger->reservation, $leg)->first();
-                if ($first?->isCheckinWindowOpen()) {
+                if ($first?->isCheckInOpen()) {
                     return $leg;
                 }
             }

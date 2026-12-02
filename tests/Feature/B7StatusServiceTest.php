@@ -97,26 +97,29 @@ class B7StatusServiceTest extends TestCase
     {
         $flight = $this->flightWithStatus(FlightStatus::CheckinOpen);
         $passenger = $this->passenger($flight);
-        $closesLocal = $flight->atOrigin($flight->checkin_closes_at)->format('H:i');
-        $minutes = (int) $flight->checkin_closes_at->diffInMinutes($flight->departure_at);
-        $closed = "Check-in closed: it closes {$minutes} min before departure ({$closesLocal})";
-
+        // CR-20: Manager Check-in open allows check-in before the 3 h mark; only the 45 min close blocks.
         $this->travelTo(Carbon::parse('2026-11-10 08:59'));
-        $this->assertRefused($closed, fn () => $this->status->checkIn($passenger, $this->agent));
-
-        $this->travelTo(Carbon::parse('2026-11-10 11:16'));
-        $this->assertRefused($closed, fn () => $this->status->checkIn($passenger, $this->agent));
-
-        $this->travelTo(Carbon::parse('2026-11-10 11:15'));
         $this->status->checkIn($passenger, $this->agent);
         $this->assertSame(PassengerStatus::CheckedIn, $passenger->fresh()->status);
+
+        $other = $this->passenger($flight);
+        $closedLocal = $flight->atOrigin($flight->checkInClosesAt())->format('H:i');
+        $closed = "Check-in closed: it closed at {$closedLocal} (45 min before departure)";
+
+        $this->travelTo(Carbon::parse('2026-11-10 11:16'));
+        $this->assertRefused($closed, fn () => $this->status->checkIn($other, $this->agent));
     }
 
     public function test_SR25_check_in_refused_when_flight_not_checkin_open(): void
     {
-        $passenger = $this->passenger($this->flightWithStatus(FlightStatus::Scheduled)); // still Scheduled
+        // CR-20: Scheduled inside 3 h is auto-open; a blocking status still refuses.
+        $flight = $this->flightWithStatus(FlightStatus::Cancelled);
+        $passenger = $this->passenger($flight);
 
-        $this->assertRefused('Check-in closed', fn () => $this->status->checkIn($passenger, $this->agent));
+        $this->assertRefused(
+            "Check-in not open: {$flight->flight_no} is Cancelled",
+            fn () => $this->status->checkIn($passenger, $this->agent),
+        );
         $this->assertSame(PassengerStatus::Booked, $passenger->fresh()->status);
     }
 

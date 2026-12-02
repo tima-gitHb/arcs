@@ -65,11 +65,9 @@ class StatusService
 
             $flight = $coupons->first()->flight;
 
-            FlightStatusGate::assertAllows($flight, FlightAction::CheckIn);
-            if (! $flight->isCheckinWindowOpen()) {
-                $closesLocal = $flight->atOrigin($flight->checkin_closes_at)?->format('H:i') ?? $flight->checkin_closes_at->format('H:i');
-                $minutes = (int) $flight->checkin_closes_at->diffInMinutes($flight->departure_at);
-                throw new InvalidStatusChange("Check-in closed: it closes {$minutes} min before departure ({$closesLocal})");
+            // CR-20: one rule for manual Check-in open and automatic Scheduled opening.
+            if (! $flight->isCheckInOpen()) {
+                throw new InvalidStatusChange($flight->checkInNotOpenMessage());
             }
 
             $this->finishCheckIn($passenger, $coupons, $by);

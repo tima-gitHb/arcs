@@ -115,7 +115,7 @@ class CheckinController extends Controller
                 'status' => $journeys->statusOfLeg($passenger, $legNo),
                 'first_flight' => $first,
                 'checkin_opens_at' => $first?->checkin_opens_at,
-                'window_open' => $first?->isCheckinWindowOpen() ?? false,
+                'window_open' => $first?->isCheckInOpen() ?? false,
                 'earlier_complete' => $journeys->earlierLegsAreComplete($passenger, $legNo),
             ];
         });

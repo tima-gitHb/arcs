@@ -66,7 +66,7 @@
                                 <td><x-local-time :at="$flight->departure_at" :airport="$flight->origin" format="d M Y H:i" /></td>
                                 <td>{{ $flight->gate ?? '—' }}</td>
                                 <td class="arcs-mono">{{ $flight->aircraft?->registration ?? '—' }}</td>
-                                <td><x-status-badge :status="$flight->status" /></td>
+                                <td><x-status-badge :status="$flight->displayedStatus()" /></td>
                                 <td class="text-right">
                                     <a href="{{ route('manager.flights.show', $flight) }}" class="font-medium hover:underline" style="color: var(--arcs-accent-text);" onclick="event.stopPropagation()">Open →</a>
                                 </td>

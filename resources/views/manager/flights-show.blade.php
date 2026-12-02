@@ -7,7 +7,7 @@
             <span class="text-gray-300">›</span>
             <span class="arcs-mono">{{ $flight->flight_no }}</span>
         </x-slot:breadcrumb>
-        <x-status-badge :status="$flight->status" />
+        <x-status-badge :status="$flight->displayedStatus()" />
     </x-page-header>
 
     <div class="mb-4 flex flex-wrap items-center gap-4 text-sm text-gray-600">
