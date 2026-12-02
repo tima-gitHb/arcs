@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use Barryvdh\DomPDF\Facade\Pdf as DomPdf;
+use Barryvdh\DomPDF\PDF as DomPdfDocument;
 use Illuminate\Http\Response;
 
 /**
@@ -21,7 +22,7 @@ final class Pdf
      */
     public static function fromView(string $view, array $data, string $filename): Response
     {
-        return DomPdf::loadView($view, $data)->setPaper('a4')->download($filename);
+        return self::load($view, $data)->download($filename);
     }
 
     /**
@@ -31,6 +32,17 @@ final class Pdf
      */
     public static function raw(string $view, array $data): string
     {
-        return DomPdf::loadView($view, $data)->setPaper('a4')->output();
+        return self::load($view, $data)->output();
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private static function load(string $view, array $data): DomPdfDocument
+    {
+        // Subset DejaVu so each attachment stays under ~300 KB (BUG-041); layout unchanged.
+        return DomPdf::loadView($view, $data)
+            ->setOption('enable_font_subsetting', true)
+            ->setPaper('a4');
     }
 }

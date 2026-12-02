@@ -1,4 +1,4 @@
-<x-mail::message>
+<x-mail::message arcs-mail-audience="passenger">
 # Check-in complete
 
 {{ $passenger->first_name }} {{ $passenger->last_name }} is checked in for PNR {{ $reservation->pnr }}.
